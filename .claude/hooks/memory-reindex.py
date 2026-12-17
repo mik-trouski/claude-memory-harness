@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""PostToolUse hook: after a Write/Edit inside memory/, rebuild MEMORY.md and the hubs.
+
+Also runs when the model edits MEMORY.md itself: Claude Code's built-in auto-memory appends a pointer
+line there after saving a record, and the rebuild absorbs it — otherwise the index goes stale.
+Silent on success. When the index cannot be built — the written file is broken, the index is over
+the ceiling, or memory-index crashed — it exits with code 2 and the reason goes back to the model.
+Writes made through Bash are invisible here; session-start.py rebuilds at the next start.
+"""
+import json, os, subprocess, sys
+
+root = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+mem = os.path.realpath(os.path.join(root, "memory"))
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+path = (data.get("tool_input") or {}).get("file_path") or ""
+p = os.path.realpath(path) if path else ""
+if not (p.startswith(mem + os.sep) and p.endswith(".md")):
+    sys.exit(0)
+rel = os.path.relpath(p, mem)
+generated = {f"hub-{t}.md" for t in ("feedback", "pattern", "user", "meta", "reference", "project", "episodic")}
+if rel in generated:
+    sys.exit(0)
+r = subprocess.run([sys.executable, os.path.join(root, "scripts", "memory-index.py")],
+                   capture_output=True, text=True, env={**os.environ, "HARNESS_ROOT": root})
+out = r.stdout.splitlines() + r.stderr.splitlines()
+# Only problems the model can fix in the file it just wrote — matched exactly, not by substring
+# (user_x.md must not be blamed for user_x2.md). MEMORY.md problems belong to whoever edited it.
+mine = [l for l in out if l.strip().startswith(f"❌ {rel}:") or (rel != "MEMORY.md" and l.strip().startswith(f"❌ {os.path.splitext(rel)[0]}:"))]
+if rel == "MEMORY.md":
+    mine = [l for l in out if l.strip().startswith("❌ MEMORY.md")]
+crash = r.returncode not in (0, 1, 2)
+if r.returncode == 2 or mine or crash:
+    why = mine or [l for l in out if "❌" in l] or out[-5:]
+    print("memory-index: after writing " + rel + " —\n" + "\n".join(why[:8]), file=sys.stderr)
+    sys.exit(2)
+sys.exit(0)

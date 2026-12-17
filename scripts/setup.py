@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""setup.py — point Claude Code's built-in auto-memory at this repo's memory/ folder.
+
+Claude Code accepts only an absolute path in `autoMemoryDirectory`, and that path differs on every
+machine, so it goes into .claude/settings.local.json (not committed), not into settings.json.
+Without it the model writes memories to ~/.claude/projects/<slug>/memory/, where the index hook
+never sees them. Safe to run again: other keys in settings.local.json are kept.
+
+  python3 scripts/setup.py
+"""
+import json, os, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LOCAL = os.path.join(ROOT, ".claude", "settings.local.json")
+mem = os.path.join(ROOT, "memory")
+
+try:
+    d = json.load(open(LOCAL, encoding="utf-8")) if os.path.exists(LOCAL) else {}
+except json.JSONDecodeError as e:
+    sys.exit(f"setup: {LOCAL} is not valid JSON ({e}) — fix it first, nothing changed")
+if not isinstance(d, dict):
+    sys.exit(f"setup: {LOCAL} is not a JSON object — fix it first, nothing changed")
+old = d.get("autoMemoryDirectory")
+d["autoMemoryDirectory"] = mem
+os.makedirs(os.path.dirname(LOCAL), exist_ok=True)
+with open(LOCAL, "w", encoding="utf-8") as f:
+    json.dump(d, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+print(f"setup: autoMemoryDirectory = {mem}" + ("" if old in (None, mem) else f" (was {old})"))
+print("setup: restart Claude Code in this folder for it to take effect")
