@@ -6,7 +6,9 @@ MEMORY.md is a dispatcher, not a catalogue. Between the AUTO markers it generate
   Index   — one line per record with `load: index`: [slug](file) — hook (no hook → description)
   Hubs    — links to memory/hub-<type>.md, which list every record, including `load: search` and the archive
   Recent  — the three latest episodic records
-The header above the markers is hand-written. Pointer lines the model appends below the markers
+The header above the markers is hand-written and belongs to the user: it is kept as is, but a pointer
+there to a missing record is an error. A lost marker is repaired: what follows AUTO:START is generated.
+Pointer lines the model appends below the markers
 (the built-in auto-memory tells it to) are absorbed: a pointer to an existing record is dropped,
 a pointer to a missing record stays and counts as a problem.
 
@@ -16,11 +18,19 @@ rule text without a `load: always` record, are both errors — a rule cannot dis
 Budget, in bytes because Claude Code cuts MEMORY.md at 25KB or 200 lines: target 12,000 (warning),
 ceiling 24,000 bytes / 200 lines (refuses to write).
 
+Two rebuilds at once (two memory writes in one turn, a session start racing a hook) take turns on
+memory/.index.lock: otherwise the one that read the files first could write last and drop a record.
+
   python3 scripts/memory-index.py            rebuild MEMORY.md and hubs
   python3 scripts/memory-index.py --check    check only: schema, links, rules, index matches the files
 Exit: 0 — clean; 1 — problems (--check) or schema errors; 2 — over the ceiling, nothing written; 3 — crashed.
 """
-import argparse, os, re, sys, urllib.parse
+import argparse, os, re, sys, time, traceback, urllib.parse
+
+try:
+    import fcntl  # macOS / Linux; without it (Windows) rebuilds are not serialized
+except ImportError:
+    fcntl = None
 
 ROOT = os.environ.get("HARNESS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEM = os.path.join(ROOT, "memory")
@@ -43,20 +53,28 @@ FM_LINE = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*$")
 FM_SUB = re.compile(r"^[ \t]+([A-Za-z_][\w-]*):[ \t]*(.*?)[ \t]*$")
 MD_LINK = re.compile(r"\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 WIKI = re.compile(r"\[\[([^\]|#]+)")
-CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+# fences only at the start of a line (as Markdown has them): two inline ~~~ in prose are not a code block
+CODE = re.compile(r"^ {0,3}```.*?^ {0,3}```|^ {0,3}~~~.*?^ {0,3}~~~|`[^`\n]*`", re.S | re.M)
 POINTER = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[[^\]]*\]\(([^)\s]+\.md)\)")
 # unquoted values strict YAML reads differently: `a: b`, ` #comment`, a leading #, a trailing colon,
-# a leading quote that does not close at the end, special leading characters
-YAML_RISKY = re.compile(r"(: |\s#)|:$|^[#\"'*&!%@|>\[\]{},`?]|^- ")
+# a leading quote that does not close at the end, special leading characters, `? ` and `- `
+YAML_RISKY = re.compile(r"(: |\s#)|:$|^[#\"'*&!%@|>\[\]{},`]|^[?-] ")
 
 
 def unq(v):
+    """→ (value, quoted, broken). broken: a quote of the same kind inside — `"a" and "b"`, `'it's'` —
+    which strict YAML rejects, though first and last characters match."""
     v = v.strip()
     if len(v) >= 2 and v[0] == v[-1] == '"':
-        return v[1:-1].replace('\\"', '"').replace("\\\\", "\\"), True
+        inner = v[1:-1]
+        # only \" and \\ are unescaped; anything else stays as written (it is display text, not code)
+        # an odd run of backslashes at the end escapes the closing quote: the string never ends
+        broken = '"' in re.sub(r"\\.", "", inner) or (len(inner) - len(inner.rstrip("\\"))) % 2 == 1
+        return re.sub(r'\\(["\\])', r"\1", inner), True, broken
     if len(v) >= 2 and v[0] == v[-1] == "'":
-        return v[1:-1].replace("''", "'"), True
-    return v, False
+        inner = v[1:-1]
+        return inner.replace("''", "'"), True, "'" in inner.replace("''", "")
+    return v, False, False
 
 
 def parse(path):
@@ -74,15 +92,15 @@ def parse(path):
             cur = a.group(1)
             if cur == "metadata" and a.group(2) not in ("", "{}"):
                 raise ValueError("metadata: written on one line — use the nested form")
-            val, quoted = unq(a.group(2))
-            if not quoted and cur != "metadata" and YAML_RISKY.search(val):
+            val, quoted, broken = unq(a.group(2))
+            if cur != "metadata" and (broken or not quoted and YAML_RISKY.search(val)):
                 risky.append(cur)
             top[cur] = val
             continue
         b = FM_SUB.match(line)
         if b and cur == "metadata":
-            val, quoted = unq(b.group(2))
-            if not quoted and YAML_RISKY.search(val):
+            val, quoted, broken = unq(b.group(2))
+            if broken or not quoted and YAML_RISKY.search(val):
                 risky.append(b.group(1))
             meta[b.group(1)] = val
             continue
@@ -113,20 +131,50 @@ def link_errors(path, body):
 
 RULE_LINE = re.compile(r'^\s*(?:"([^"\\]+)"|([A-Za-z0-9_-]+))\s*=\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
 RULE_MAX = 600  # characters: a rule is a sentence or two, not an essay — it is loaded every session
+UNPRINTABLE = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]")  # tab is fine
+ESCAPE = re.compile(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
+
+
+def unescape(text, where, errors):
+    """TOML basic-string escapes a rule needs: \\" \\\\ \\uXXXX \\UXXXXXXXX; \\n and \\t become a space
+    (a rule is one line in MEMORY.md). Any other escape is an error — TOML rejects it too."""
+    def one(e):
+        c = e.group(1)
+        if c in ('"', "\\"):
+            return c
+        if c in ("n", "t"):
+            return " "
+        if len(c) > 1:
+            cp = int(c[1:], 16)
+            if cp == 9:  # \u0009 is a tab, like \t
+                return " "
+            if cp <= 0x10FFFF and not 0xD800 <= cp <= 0xDFFF and cp >= 0x20 and not 0x7F <= cp <= 0x9F:
+                return chr(cp)
+            errors.append(f"{where} — \\{c} is not a printable character")
+            return "\\" + c
+        errors.append(f"{where} — unknown escape \\{c}; allowed: \\\" \\\\ \\n \\t \\uXXXX")
+        return "\\" + c
+    return ESCAPE.sub(one, text)
 
 
 def load_rules(errors):
     """Narrow TOML subset, no tomllib (Python 3.9 has none): comments, a [rules] table and
-    one-line `"slug" = "text"` entries with \\" and \\\\ escapes. Anything else is an error, never skipped."""
+    one-line `"slug" = "text"` entries. Anything else is an error, never skipped.
+    → dict, or None when the file cannot be read (then rules are not checked against records)."""
     if not os.path.exists(RULES):
         return {}
+    try:
+        text = open(RULES, encoding="utf-8-sig").read()
+    except UnicodeDecodeError as e:
+        errors.append(f"rules.toml: not UTF-8 (byte {e.start}) — save it as UTF-8")
+        return None
     rules, table = {}, None
-    for n, line in enumerate(open(RULES, encoding="utf-8"), 1):
+    for n, line in enumerate(re.split(r"\r\n|\r|\n", text), 1):  # not splitlines(): it also splits on U+2028 etc.
         s = line.strip()
         if not s or s.startswith("#"):
             continue
         if s.startswith("["):
-            table = s.split("#")[0].strip()
+            table = re.sub(r"\s", "", s.split("#")[0])  # `[ rules ]` is the same table in TOML
             if table != "[rules]":
                 errors.append(f"rules.toml:{n}: only the [rules] table is allowed, got {table}")
             continue
@@ -135,7 +183,11 @@ def load_rules(errors):
             errors.append(f"rules.toml:{n}: not a one-line `\"slug\" = \"text\"` entry under [rules]: {s[:60]}")
             continue
         k = m.group(1) or m.group(2)
-        v = re.sub(r"\\(.)", lambda e: {"n": " ", "t": " "}.get(e.group(1), e.group(1)), m.group(3))
+        v = unescape(m.group(3), f"rules.toml:{n}: `{k}`", errors)
+        raw = UNPRINTABLE.search(v)  # typed in directly, not as an escape: controls, line and direction marks
+        if raw:
+            errors.append(f"rules.toml:{n}: `{k}` — contains U+{ord(raw.group()):04X}, a control or direction character")
+            v = UNPRINTABLE.sub(" ", v)  # reported, and kept out of MEMORY.md: it would be loaded every session
         if k in rules:
             errors.append(f"rules.toml:{n}: `{k}` is defined twice")
         if not v.strip():
@@ -170,7 +222,8 @@ def collect():
                 errors.append(f"{rel}: type '{f['type']}' is not one of {TYPES}")
                 ok = False
             for k in risky:
-                errors.append(f"{rel}: unquoted `{k}` would be read differently by strict YAML (`: `, ` #`, special character)")
+                errors.append(f"{rel}: `{k}` would be read differently by strict YAML (`: `, ` #`, special first character, "
+                              "or a quote inside quotes) — wrap it in double quotes, inner \" as \\\"")
             status = f.get("status") or "active"
             if status not in STATUSES:
                 errors.append(f"{rel}: status '{status}' is not one of {sorted(STATUSES)}")
@@ -193,10 +246,13 @@ def collect():
                          "mtime": os.path.getmtime(path),  # same-day order: latest edit first
                          "hook": f.get("hook") or f.get("description", ""), "body": body})
     rules = load_rules(errors)
-    always = {r["stem"] for r in recs if r["load"] == "always" and not r["archived"]}
-    for k in sorted(always - set(rules)):
-        errors.append(f"{k}: load always, but rules.toml has no text for it")
-    for k in sorted(set(rules) - always):
+    if rules is None:  # unreadable: one error is enough, no "has no text" for every rule record
+        return recs, None, errors, warnings
+    # keyed by stem (rules.toml), reported by path: the reindex hook matches errors to the file it saw
+    always = {r["stem"]: r["rel"] for r in recs if r["load"] == "always" and not r["archived"]}
+    for k in sorted(set(always) - set(rules)):
+        errors.append(f"{always[k]}: load always, but rules.toml has no text for `{k}`")
+    for k in sorted(set(rules) - set(always)):
         errors.append(f"rules.toml: `{k}` — no record with load: always (or no record at all)")
     return recs, rules, errors, warnings
 
@@ -261,12 +317,23 @@ def render(recs, rules, header, tail):
 
 
 def split_existing():
+    """→ (header, tail, note). note: a marker was lost and the file was repaired."""
     if not os.path.exists(INDEX):
-        return DEFAULT_HEADER, ""
+        return DEFAULT_HEADER, "", None
     text = open(INDEX, encoding="utf-8").read()
-    if START in text and END in text:
-        return text.split(START)[0], text.split(END, 1)[1]
-    return DEFAULT_HEADER, text  # first run over a foreign file: everything is tail to absorb
+    has_start, has_end = START in text, END in text
+    if has_start and has_end:
+        return text.split(START)[0], text.split(END, 1)[1], None
+    # A lost marker is an error, not a warning: whatever was written in the generated area is gone,
+    # and the hook reports ❌ lines only — the model must hear that its edit was dropped.
+    lost = " — the generated block was rebuilt; anything added inside it was dropped: re-add pointers, move notes into a record"
+    if has_start:  # END lost: everything after START is the old generated block
+        return text.split(START)[0], "", "AUTO:END marker was missing" + lost
+    if has_end:  # START lost: the generated block begins at its own `## Rules` line, the last one before END
+        before, tail = text.split(END, 1)
+        i = before.rfind("\n## Rules\n")
+        return (before[:i + 1] if i >= 0 else DEFAULT_HEADER), tail, "AUTO:START marker was missing" + lost
+    return DEFAULT_HEADER, text, None  # first run over a foreign file: everything is tail to absorb
 
 
 def norm_pointer(f):
@@ -301,10 +368,26 @@ def main():
         print(f"memory-index: 🔴 problems 1 · no memory/ folder at {MEM}")
         print("  ❌ memory/ is missing — restore it or run from the repo root")
         return 1
+    held, lock_note = (None, None) if a.check else lock()  # held open until exit: covers reading → writing
     recs, rules, errors, warnings = collect()
-    header, tail = split_existing()
+    # rules.toml unreadable: building now would drop every rule from MEMORY.md — keep the old file instead
+    frozen = rules is None
+    rules = rules or {}
+    if frozen:  # an ❌ MEMORY.md line, so the reindex hook tells the model whatever file it just wrote
+        errors.append("MEMORY.md: not rebuilt — rules.toml cannot be read; records written now stay out of the index "
+                      "until the user fixes it (tell the user, do not edit rules.toml)")
+    header, tail, note = split_existing()
+    if note:
+        errors.append(f"MEMORY.md: {note}")
+    if lock_note:
+        warnings.append(lock_note)
     tail2, absorbed, dangling = absorb(tail, recs)
     errors += [f"MEMORY.md: pointer to a missing record {f}" for f in dangling]
+    # The header is the user's and is kept, but it is loaded every session too: a dead pointer there is an error.
+    known = {r["file"] for r in recs}
+    targets = (m.group(1) for m in map(POINTER.match, CODE.sub("", header).split("\n")) if m)
+    errors += [f"MEMORY.md: pointer above the markers to a missing record {f}"
+               for f in (norm_pointer(t) for t in targets if not re.match(r"^[a-z][a-z0-9+.-]*:", t, re.I)) if f not in known]
     # Prose below the markers is loaded every session but belongs to no record: an error, not a warning.
     leftover = [l for l in tail2.split("\n") if l.strip() and not POINTER.match(l)]
     if leftover:
@@ -344,18 +427,20 @@ def main():
     # 🔴/🟢 in the summary, ❌ only on problem lines: the reindex hook looks for ❌ lines naming its file.
     bad = len(errors) + len(stale)
     status = f"🔴 problems {bad}" if bad else "🟢"
-    print(f"memory-index: {status} · records {len(recs)} ({', '.join(f'{k} {v}' for k, v in sorted(loads.items()))}) · "
-          f"MEMORY.md {size} bytes, {lines} lines (rules {rules_size}, index {idx_size}) · target {TARGET}, ceiling {CEILING}")
-    if absorbed:
-        print(f"  absorbed model pointers: {len(absorbed)}")
-    for w in warnings:
-        print(f"  ⚠️  {w}")
-    for e in errors + stale:
-        print(f"  ❌ {e}")
-    if over:
-        return 2
-    if a.check:
-        return 1 if (errors or stale) else 0
+    sizes = ("MEMORY.md not rebuilt" if frozen else  # no numbers for a build that is not written
+             f"MEMORY.md {size} bytes, {lines} lines (rules {rules_size}, index {idx_size}) · target {TARGET}, ceiling {CEILING}")
+    report = [f"memory-index: {status} · records {len(recs)} ({', '.join(f'{k} {v}' for k, v in sorted(loads.items()))}) · {sizes}"]
+    if absorbed and not frozen:
+        report.append(f"  absorbed model pointers: {len(absorbed)}")
+    report += [f"  ❌ {e}" for e in errors + stale] + [f"  ⚠️  {w}" for w in warnings]  # errors first: callers cap the lines
+    if over or a.check:
+        print("\n".join(report))
+        return 2 if over else (1 if (errors or stale) else 0)
+    if frozen:
+        report.append("  written: nothing — rules.toml cannot be read, MEMORY.md and hubs kept as they were")
+        print("\n".join(report))
+        return 1
+    # Write first, report after: if writing fails, the crash handler prints 🔴 — never a 🟢 line before a crash.
     changed = []
     for name, body in [("MEMORY.md", text)] + sorted(hubs.items()):
         p = os.path.join(MEM, name)
@@ -367,8 +452,29 @@ def main():
         if os.path.isfile(p):
             os.remove(p)
             changed.append(f"−{fn}")
-    print(f"  written: {', '.join(changed) or 'nothing changed'}")
+    report.append(f"  written: {', '.join(changed) or 'nothing changed'}")
+    print("\n".join(report))
     return 1 if errors else 0
+
+
+def lock(wait=10.0):
+    """→ (handle, note). Never fails the run: a read-only memory/ (CI, a mount) or a stuck holder means
+    going on unlocked — a write that is really needed still fails loudly on its own."""
+    if fcntl is None:
+        return None, None
+    try:
+        f = open(os.path.join(MEM, ".index.lock"), "a")
+    except OSError:
+        return None, None
+    end = time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f, None
+        except OSError:
+            if time.monotonic() > end:
+                return None, f"memory/.index.lock held for over {wait:.0f} s — rebuilt without the lock"
+            time.sleep(0.05)
 
 
 def write_atomic(path, text):
@@ -383,6 +489,9 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as e:  # a crash must never look like "problems found" (exit 1) — callers check for 3
-        print(f"memory-index: 🔴 crashed")
-        print(f"  ❌ crashed: {type(e).__name__}: {e}")
+        tb = traceback.extract_tb(e.__traceback__)
+        own = [fr for fr in tb if fr.filename == os.path.abspath(__file__)] or tb  # not a frame inside the stdlib
+        at = f" (at {os.path.basename(own[-1].filename)}:{own[-1].lineno})" if own else ""
+        print("memory-index: 🔴 crashed")
+        print(f"  ❌ crashed: {type(e).__name__}: {e}{at}")
         sys.exit(3)

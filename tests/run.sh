@@ -50,9 +50,17 @@ out=$(idx 2>&1); [ $? -eq 0 ] && echo "$out" | grep -q "⚠️  archive/user_old
 rm -rf "$T/memory/archive" "$T/memory/team"
 for v in '#1 priority for Alex' 'Alex prefers:' '"half" quoted' 'a: b'; do
   rec user_y.md user "$v"
-  idx 2>&1 | grep -q "❌ user_y.md: unquoted \`description\`" || { bad "unsafe YAML not flagged: $v"; continue; }
-  ok "unsafe unquoted YAML flagged: $v"
+  idx 2>&1 | grep -q "❌ user_y.md: \`description\` would be read differently" || { bad "unsafe YAML not flagged: $v"; continue; }
+  ok "unsafe YAML flagged: $v"
 done
+for v in '"a" and "b"' "'it's'" '"a\"'; do
+  rec user_y.md user "$v"
+  idx 2>&1 | grep -q "❌ user_y.md: \`description\` would be read differently" && ok "quote inside the same quotes flagged: $v" || bad "inner quote missed: $v"
+done
+rec user_y.md user '?foo and "quoted \" inside"'
+idx 2>&1 | grep -q "❌ user_y.md" && bad "false positive: ?foo" || ok "a leading ? without a space is plain text"
+rec user_y.md user '"caf\u00e9 a\tb \"q\""'
+idx >/dev/null 2>&1; grep -qF 'caf\u00e9 a\tb "q"' "$T/memory/MEMORY.md" && ok "front matter: \\\" unescaped, other escapes kept as written" || bad "fm escapes: $(grep user_y "$T/memory/MEMORY.md")"
 rec user_y.md user "'it''s fine'"
 idx >/dev/null 2>&1; grep -q "it's fine" "$T/memory/MEMORY.md" && ok "single-quoted '' is unescaped" || bad "'' escape"
 rm "$T/memory/user_y.md"
@@ -60,6 +68,9 @@ printf '\xef\xbb\xbf---\nname: bom\ndescription: d\nmetadata:\n  type: user\n---
 printf -- '---\r\nname: crlf\r\ndescription: d\r\nmetadata:\r\n  type: user\r\n---\r\nbody\r\n' > "$T/memory/user_crlf.md"
 out=$(idx 2>&1); [ $? -eq 0 ] && grep -q "user_bom.md" "$T/memory/MEMORY.md" && grep -q "user_crlf.md" "$T/memory/MEMORY.md" \
   && ok "BOM and CRLF records are indexed" || bad "bom/crlf: $out"
+rec user_t.md user d "" "inline ~~~ here [x](nope.md) and ~~~ there"
+idx 2>&1 | grep -q "❌ user_t.md: broken link → nope.md" && ok "inline ~~~ in prose is not a code fence" || bad "tilde: $(idx 2>&1)"
+rm "$T/memory/user_t.md"
 rec user_w.md user d "" "see [[nobody_here]]"
 idx 2>&1 | grep -q "⚠️  wiki links with no record: 1 — user_w.md → \[\[nobody_here\]\]" && ok "wiki link without a record → warning naming the file" || bad "wiki: $(idx 2>&1)"
 
@@ -97,6 +108,42 @@ printf '[rules]\n"feedback_tests-before-refactor" = "a"\n"feedback_tests-before-
 out=$(idx 2>&1); echo "$out" | grep -q "defined twice" && echo "$out" | grep -q "only the \[rules\] table" \
   && ok "duplicate key and foreign table → errors" || bad "dup/table: $out"
 
+printf '[rules]\n"feedback_tests-before-refactor" = "a\\qb caf\\u00e9"\n' > "$T/memory/rules.toml"
+out=$(idx 2>&1); echo "$out" | grep -q 'rules.toml:2: `feedback_tests-before-refactor` — unknown escape \\q' && ok "unknown escape → error with line number" || bad "escape: $out"
+printf '[rules]\n"feedback_tests-before-refactor" = "caf\\u00e9"\n' > "$T/memory/rules.toml"
+idx >/dev/null 2>&1; grep -q "café" "$T/memory/MEMORY.md" && ok "\\uXXXX is decoded" || bad "unicode escape: $(grep tests-before "$T/memory/MEMORY.md")"
+printf '[rules]\n"feedback_tests-before-refactor" = "a\\ud800b"\n' > "$T/memory/rules.toml"
+out=$(idx 2>&1); [ $? -eq 1 ] && echo "$out" | grep -q 'not a printable character' && ok "lone surrogate in a rule → error, not a crash" || bad "surrogate: $out"
+printf '[rules]\n"feedback_tests-before-refactor" = "a\xe2\x80\xa8b"\n' > "$T/memory/rules.toml"
+out=$(idx 2>&1); echo "$out" | grep -q "rules.toml:2: .* contains U+2028" && ! echo "$out" | grep -q "not a one-line" \
+  && ok "U+2028 inside a rule: one error on the right line, not a split line" || bad "u2028: $out"
+printf '\xef\xbb\xbf[ rules ]\n"feedback_tests-before-refactor" = "ok"\n' > "$T/memory/rules.toml"
+out=$(idx 2>&1); echo "$out" | grep -q "🟢" && ok "BOM and [ rules ] are accepted" || bad "bom/spaced table: $out"
+printf '[rules]\n"feedback_tests-before-refactor" = "caf\xe9"\n' > "$T/memory/rules.toml"
+rec user_new.md user
+before=$(cat "$T/memory/MEMORY.md"); out=$(idx 2>&1); code=$?
+[ $code -eq 1 ] && echo "$out" | grep -q "❌ rules.toml: not UTF-8" && ! echo "$out" | grep -q "has no text" && [ "$before" = "$(cat "$T/memory/MEMORY.md")" ] \
+  && ok "non-UTF-8 rules.toml → one error naming it, MEMORY.md (with its rules) kept" || bad "non-utf8 rules: $code $out"
+echo "$out" | head -1 | grep -q "MEMORY.md not rebuilt" && ! echo "$out" | head -1 | grep -q "bytes" && ok "…the status line gives no sizes for a build it did not write" || bad "frozen status: $(echo "$out" | head -1)"
+err=$(hook "$T/memory/user_new.md" 2>&1); [ $? -eq 2 ] && echo "$err" | grep -q "not rebuilt" && echo "$err" | grep -q "rules.toml: not UTF-8" \
+  && ok "…and the hook tells the model its record is not indexed, and why" || bad "frozen silent in hook: $err"
+rec user_bad2.md bogus
+err=$(hook "$T/memory/user_bad2.md" 2>&1); echo "$err" | grep -q "user_bad2.md: type 'bogus'" && echo "$err" | grep -q "not rebuilt" \
+  && ok "…without hiding the written record's own errors" || bad "frozen hides record errors: $err"
+rm "$T/memory/user_bad2.md"
+printf '[rules]\n"feedback_tests-before-refactor" = "a\x01b"\n' > "$T/memory/rules.toml"
+idx 2>&1 | grep -q "contains U+0001" && ! grep -q $'\x01' "$T/memory/MEMORY.md" && ok "a raw control character in a rule → error, kept out of MEMORY.md" || bad "raw control: $(idx 2>&1)"
+printf '[rules]\n"feedback_tests-before-refactor" = "a\tb"\n' > "$T/memory/rules.toml"
+idx 2>&1 | head -1 | grep -q "🟢" && ok "a raw tab in a rule is fine" || bad "raw tab: $(idx 2>&1)"
+
+echo "== concurrent rebuilds take turns"
+fresh
+"$PY" -c "import fcntl,sys,time;f=open(sys.argv[1],'a');fcntl.flock(f,fcntl.LOCK_EX);open(sys.argv[2],'w');time.sleep(1.5);open(sys.argv[3],'w')" \
+  "$T/memory/.index.lock" "$T/held" "$T/released" &
+for _ in $(seq 1 50); do [ -f "$T/held" ] && break; sleep 0.1; done
+idx >/dev/null 2>&1; [ -f "$T/released" ] && ok "a rebuild waits for the one holding the lock" || bad "rebuild did not wait for the lock"
+wait
+
 echo "== budget (bytes, as Claude Code counts)"
 fresh
 cjk=$(printf '記憶%.0s' $(seq 1 70))
@@ -119,6 +166,32 @@ fresh
 printf -- '\n## Notes\nAlex is on call this week.\n' >> "$T/memory/MEMORY.md"
 idx 2>&1 | grep -q "❌ MEMORY.md: 2 line(s) below the markers are not pointers" && ok "prose below the markers is an error" || bad "prose: $(idx 2>&1)"
 fresh
+subst "$T/memory/MEMORY.md" "Memory dispatcher." "Memory dispatcher. See [Ghost](project_ghost.md) and [Billing](project_billing-migration.md).
+- [Ghost](project_ghost.md)
+Alex keeps this header.
+- [Ext](https://example.com/guide.md)
+- [Up](HTTPS://example.com/x.md)
+~~~
+- [y](memory/bar.md)
+~~~
+\`\`\`
+- [x](memory/foo.md)
+\`\`\`"
+out=$(idx 2>&1); echo "$out" | grep -q "❌ MEMORY.md: pointer above the markers to a missing record project_ghost.md" && grep -q "Alex keeps this header" "$T/memory/MEMORY.md" \
+  && [ "$(echo "$out" | grep -c "pointer above the markers")" = 1 ] \
+  && ok "header is kept; a dead pointer in it is an error; URLs and code are not" || bad "header: $out"
+fresh
+grep -v "AUTO:END" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
+out=$(idx 2>&1); [ "$(grep -c "AUTO:START" "$T/memory/MEMORY.md")" = 1 ] && idx --check >/dev/null 2>&1 && echo "$out" | grep -q "❌ MEMORY.md: AUTO:END marker was missing" \
+  && ok "END marker lost → repaired, one generated block, error" || bad "lost END: $out"
+fresh
+grep -v "AUTO:END" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
+err=$(hook "$T/memory/MEMORY.md" 2>&1); [ $? -eq 2 ] && echo "$err" | grep -q "dropped" && ok "…and the hook tells the model its edit there was dropped" || bad "lost marker silent in hook: $err"
+fresh
+printf 'My own header line.\n\n## Rules of the house\n\n## Rules\n\nmine\n\n## Notes\n' > "$T/m"; grep -v "AUTO:START" "$T/memory/MEMORY.md" >> "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
+out=$(idx 2>&1); [ "$(grep -c "^## Rules$" "$T/memory/MEMORY.md")" = 2 ] && grep -q "## Notes" "$T/memory/MEMORY.md" && idx --check >/dev/null 2>&1 \
+  && ok "START marker lost → repaired, header kept" || bad "lost START: $out $(cat "$T/memory/MEMORY.md")"
+fresh
 rec user_p.md user; hook "$T/memory/user_p.md" >/dev/null 2>&1
 printf -- '- [User p](user_p.md) — saved\n' >> "$T/memory/MEMORY.md"
 hook "$T/memory/MEMORY.md" >/dev/null 2>&1 && idx --check >/dev/null 2>&1 && ok "hook on a MEMORY.md edit absorbs the pointer, index stays fresh" || bad "MEMORY.md hook: $(idx --check 2>&1)"
@@ -138,11 +211,28 @@ fresh
 rec user_x2.md bogus; rec user_x.md user
 hook "$T/memory/user_x.md" >/dev/null 2>&1 && ok "user_x.md is not blamed for user_x2.md" || bad "substring blame"
 fresh
-printf '[rules]\n"feedback_tests-before-refactor" = "caf\xe9"\n' > "$T/memory/rules.toml"
-rec user_new.md user
+rec user_new.md user; chmod a-w "$T/memory"
 err=$(hook "$T/memory/user_new.md" 2>&1); code=$?
-[ $code -eq 2 ] && echo "$err" | grep -q "crashed" && ok "memory-index crash → hook exit 2 with the reason, not silence" || bad "crash swallowed: $code $err"
-start | grep -q "crashed" && ok "crash is visible at session start" || bad "crash hidden at start: $(start)"
+[ $code -eq 2 ] && echo "$err" | grep -q "crashed: PermissionError.*(at memory-index.py:" && ok "memory-index crash → hook exit 2, reason with file:line" || bad "crash swallowed: $code $err"
+out=$(start); echo "$out" | grep -q "^- memory-index: 🔴 crashed" && ! echo "$out" | grep -q "🟢" \
+  && ok "write fails → session start says crashed, never 🟢" || bad "crash at start: $out"
+chmod u+w "$T/memory"
+fresh
+printf '\xff\n' >> "$T/memory/MEMORY.md"
+idx 2>&1 | grep -q "crashed: UnicodeDecodeError.*(at memory-index.py:[0-9]*)" && ok "crash inside the stdlib → points at the line of memory-index.py" || bad "frame: $(idx 2>&1)"
+fresh
+rm -f "$T/memory/.index.lock"; chmod a-w "$T/memory"
+out=$(idx 2>&1); code=$?; chmod u+w "$T/memory"
+[ $code -eq 0 ] && echo "$out" | grep -q "nothing changed" && ok "read-only memory/ with an up-to-date index → clean, no crash" || bad "read-only: $code $out"
+fresh
+mkdir "$T/scripts.bak"; cp "$T/scripts/memory-index.py" "$T/scripts.bak/"; echo "def (" >> "$T/scripts/memory-index.py"
+rec user_new.md user
+hook "$T/memory/user_new.md" >/dev/null 2>&1; [ $? -eq 2 ] && ok "memory-index dies before its status line → hook exit 2" || bad "SyntaxError swallowed by the hook"
+cp "$T/scripts.bak/memory-index.py" "$T/scripts/"
+fresh
+mkdir -p "$T/memory/team"; rec team/feedback_a.md feedback d "  load: always\n"
+err=$(hook "$T/memory/team/feedback_a.md" 2>&1); code=$?
+[ $code -eq 2 ] && echo "$err" | grep -q "team/feedback_a.md: load always" && ok "rule error of a record in a subfolder reaches the hook" || bad "subfolder rule: $code $err"
 
 echo "== session start"
 fresh
@@ -153,6 +243,11 @@ start | grep -q "❌ user_bad.md: type 'bogus'" && ok "record errors are shown a
 fresh
 rec user_w.md user d "" "see [[nobody_here]]"
 start | grep -q "⚠️  wiki links with no record" && ok "warnings are shown at session start" || bad "warnings hidden: $(start)"
+mkdir -p "$T/memory/archive"
+for i in 1 2 3 4 5 6 7; do rec "archive/feedback_old$i.md" feedback d "  status: archived\n" "see [x](nope$i.md)"; done
+rec user_bad.md bogus
+out=$(start); echo "$out" | grep -q "❌ user_bad.md" && echo "$out" | grep -q "… [0-9]* more — run" \
+  && ok "errors are shown before warnings; the cut says how many more" || bad "errors hidden behind warnings: $out"
 rm -rf "$T/memory"; out=$(start); code=$?
 [ $code -eq 0 ] && echo "$out" | grep -q "memory/ is missing" && ok "no memory/ folder → said plainly, session starts" || bad "no memory: $code $out"
 

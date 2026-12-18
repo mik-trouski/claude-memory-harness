@@ -31,7 +31,11 @@ out = r.stdout.splitlines() + r.stderr.splitlines()
 mine = [l for l in out if l.strip().startswith(f"❌ {rel}:") or (rel != "MEMORY.md" and l.strip().startswith(f"❌ {os.path.splitext(rel)[0]}:"))]
 if rel == "MEMORY.md":
     mine = [l for l in out if l.strip().startswith("❌ MEMORY.md")]
-crash = r.returncode not in (0, 1, 2)
+# Index frozen (rules.toml unreadable): whatever was written stays out of the index — the model must know.
+if any(l.strip().startswith("❌ MEMORY.md: not rebuilt") for l in out):
+    mine += [l for l in out if l.strip().startswith(("❌ MEMORY.md: not rebuilt", "❌ rules.toml")) and l not in mine]
+# exit 3 from the crash handler, or no status line at all (died before it could print one: SyntaxError, import)
+crash = r.returncode not in (0, 1, 2) or not out or not out[0].startswith("memory-index:")
 if r.returncode == 2 or mine or crash:
     why = mine or [l for l in out if "❌" in l] or out[-5:]
     print("memory-index: after writing " + rel + " —\n" + "\n".join(why[:8]), file=sys.stderr)

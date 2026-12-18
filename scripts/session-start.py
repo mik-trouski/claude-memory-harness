@@ -22,7 +22,8 @@ try:
 except ValueError:
     TODAY = dt.date.today()
 STATUS = re.compile(r"open|closed(?: (\d{4}-\d{2}-\d{2}))?")
-SHOW_MAX = 7
+SHOW_MAX = 7  # due loops
+PROBLEMS_MAX = 6  # memory-index problem lines
 
 
 def memory_location():
@@ -52,7 +53,11 @@ def memory_health():
     if not lines or not lines[0].startswith("memory-index:"):  # crashed before its status line
         return [f"- memory-index: 🔴 failed (exit {r.returncode}) — " + (lines[-1].strip() if lines else "no output")]
     out = ["- " + lines[0]]
-    out += ["  " + l.strip() for l in lines[1:] if "❌" in l or "⚠️" in l][:6]
+    # errors before warnings, so a pile of archive warnings never pushes an error out of view
+    probs = [l for l in lines[1:] if "❌" in l] + [l for l in lines[1:] if "⚠️" in l]
+    out += ["  " + l.strip() for l in probs[:PROBLEMS_MAX]]
+    if len(probs) > PROBLEMS_MAX:
+        out.append(f"  … {len(probs) - PROBLEMS_MAX} more — run `python3 scripts/memory-index.py --check`")
     return out
 
 
