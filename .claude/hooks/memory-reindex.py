@@ -20,9 +20,8 @@ p = os.path.realpath(path) if path else ""
 if not (p.startswith(mem + os.sep) and p.endswith(".md")):
     sys.exit(0)
 rel = os.path.relpath(p, mem)
-generated = {f"hub-{t}.md" for t in ("feedback", "pattern", "user", "meta", "reference", "project", "episodic")}
-if rel in generated:
-    sys.exit(0)
+# No list of generated files here (it would be a second copy of the types in memory-index.py):
+# a model edit of a hub-*.md also rebuilds, and the rebuild restores the hub.
 r = subprocess.run([sys.executable, os.path.join(root, "scripts", "memory-index.py")],
                    capture_output=True, text=True, env={**os.environ, "HARNESS_ROOT": root})
 out = r.stdout.splitlines() + r.stderr.splitlines()

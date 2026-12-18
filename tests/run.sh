@@ -9,6 +9,8 @@ SRC="$(cd "$(dirname "$0")/.." && pwd)"
 P=0; F=0; TMPS=()
 trap 'rm -rf "${TMPS[@]}"' EXIT
 ok()  { P=$((P+1)); echo "  ✅ $1"; }
+skip() { echo "  ⏭  $1"; }
+ROOT_USER=$([ "$(id -u)" = 0 ] && echo 1)  # root ignores chmod a-w: read-only cases would prove nothing
 bad() { F=$((F+1)); echo "  ❌ $1"; }
 fresh() {  # a copy of the scripts + fixture memory in a temp dir → $T, index already built
   T=$(mktemp -d); TMPS+=("$T")
@@ -117,6 +119,11 @@ out=$(idx 2>&1); [ $? -eq 1 ] && echo "$out" | grep -q 'not a printable characte
 printf '[rules]\n"feedback_tests-before-refactor" = "a\xe2\x80\xa8b"\n' > "$T/memory/rules.toml"
 out=$(idx 2>&1); echo "$out" | grep -q "rules.toml:2: .* contains U+2028" && ! echo "$out" | grep -q "not a one-line" \
   && ok "U+2028 inside a rule: one error on the right line, not a split line" || bad "u2028: $out"
+long=$(printf 'x%.0s' $(seq 1 601))
+printf '[rules]\n"feedback_tests-before-refactor" = "%s"\n' "$long" > "$T/memory/rules.toml"
+idx 2>&1 | grep -q "601 characters, over 600" && ok "rule over 600 characters → error" || bad "rule length: $(idx 2>&1 | head -3)"
+printf '[rules]\n"feedback_tests-before-refactor" = "%s"\n' "${long:1}" > "$T/memory/rules.toml"
+idx 2>&1 | head -1 | grep -q "🟢" && ok "rule of exactly 600 characters is fine" || bad "rule 600: $(idx 2>&1 | head -3)"
 printf '\xef\xbb\xbf[ rules ]\n"feedback_tests-before-refactor" = "ok"\n' > "$T/memory/rules.toml"
 out=$(idx 2>&1); echo "$out" | grep -q "🟢" && ok "BOM and [ rules ] are accepted" || bad "bom/spaced table: $out"
 printf '[rules]\n"feedback_tests-before-refactor" = "caf\xe9"\n' > "$T/memory/rules.toml"
@@ -143,6 +150,14 @@ fresh
 for _ in $(seq 1 50); do [ -f "$T/held" ] && break; sleep 0.1; done
 idx >/dev/null 2>&1; [ -f "$T/released" ] && ok "a rebuild waits for the one holding the lock" || bad "rebuild did not wait for the lock"
 wait
+rm -f "$T/held" "$T/released"; rec user_late.md user
+"$PY" -c "import fcntl,sys,time;f=open(sys.argv[1],'a');fcntl.flock(f,fcntl.LOCK_EX);open(sys.argv[2],'w');time.sleep(3);open(sys.argv[3],'w')" \
+  "$T/memory/.index.lock" "$T/held" "$T/released" &
+for _ in $(seq 1 50); do [ -f "$T/held" ] && break; sleep 0.1; done
+out=$(HARNESS_LOCK_WAIT=0.3 idx 2>&1)
+[ ! -f "$T/released" ] && echo "$out" | grep -q "held for over 0.3 s — rebuilt without the lock" && grep -q "user_late.md" "$T/memory/MEMORY.md" \
+  && ok "a stuck lock: waits its limit, then rebuilds with a warning" || bad "lock timeout: $out"
+wait
 
 echo "== budget (bytes, as Claude Code counts)"
 fresh
@@ -154,6 +169,15 @@ before=$(cat "$T/memory/MEMORY.md"); out=$(idx 2>&1); code=$?
 fresh
 { for i in $(seq 1 200); do echo "header line $i"; done; cat "$T/memory/MEMORY.md"; } > "$T/memory/M" && mv "$T/memory/M" "$T/memory/MEMORY.md"
 idx >/dev/null 2>&1; [ $? -eq 2 ] && ok "over 200 lines → exit 2" || bad "line ceiling"
+
+echo "== writes"
+fresh
+if [ -n "$ROOT_USER" ]; then skip "atomic write (running as root)"; else
+chmod a-w "$T/memory/MEMORY.md"; rec user_atomic.md user
+out=$(idx 2>&1); code=$?
+[ $code -eq 0 ] && grep -q "user_atomic.md" "$T/memory/MEMORY.md" && [ -z "$(ls "$T/memory" | grep '\.tmp$')" ] \
+  && ok "MEMORY.md is replaced through a temp file (works over a read-only file, no .tmp left)" || bad "atomic write: $code $out"
+fi
 
 echo "== MEMORY.md edited by the model"
 fresh
@@ -208,15 +232,21 @@ rec user_z.md user; echo "---" > "$T/README.md"
 hook "$T/README.md" >/dev/null 2>&1; code=$?
 [ $code -eq 0 ] && ! grep -q "user_z.md" "$T/memory/MEMORY.md" && ok "file outside memory/ → hook does nothing" || bad "hook ran for a non-memory file"
 fresh
+echo "tampered" >> "$T/memory/hub-feedback.md"
+hook "$T/memory/hub-feedback.md" >/dev/null 2>&1 && idx --check >/dev/null 2>&1 && ! grep -q tampered "$T/memory/hub-feedback.md" \
+  && ok "model edit of a generated hub → rebuild restores it" || bad "hub edit: $(idx --check 2>&1)"
+fresh
 rec user_x2.md bogus; rec user_x.md user
 hook "$T/memory/user_x.md" >/dev/null 2>&1 && ok "user_x.md is not blamed for user_x2.md" || bad "substring blame"
 fresh
+if [ -n "$ROOT_USER" ]; then skip "crash on a read-only memory/ (running as root)"; else
 rec user_new.md user; chmod a-w "$T/memory"
 err=$(hook "$T/memory/user_new.md" 2>&1); code=$?
 [ $code -eq 2 ] && echo "$err" | grep -q "crashed: PermissionError.*(at memory-index.py:" && ok "memory-index crash → hook exit 2, reason with file:line" || bad "crash swallowed: $code $err"
 out=$(start); echo "$out" | grep -q "^- memory-index: 🔴 crashed" && ! echo "$out" | grep -q "🟢" \
   && ok "write fails → session start says crashed, never 🟢" || bad "crash at start: $out"
 chmod u+w "$T/memory"
+fi
 fresh
 printf '\xff\n' >> "$T/memory/MEMORY.md"
 idx 2>&1 | grep -q "crashed: UnicodeDecodeError.*(at memory-index.py:[0-9]*)" && ok "crash inside the stdlib → points at the line of memory-index.py" || bad "frame: $(idx 2>&1)"

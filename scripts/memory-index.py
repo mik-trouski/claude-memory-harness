@@ -457,9 +457,16 @@ def main():
     return 1 if errors else 0
 
 
-def lock(wait=10.0):
+def lock():
     """→ (handle, note). Never fails the run: a read-only memory/ (CI, a mount) or a stuck holder means
-    going on unlocked — a write that is really needed still fails loudly on its own."""
+    going on unlocked — a write that is really needed still fails loudly on its own.
+    Waits up to 10 s; HARNESS_LOCK_WAIT changes that (tests)."""
+    try:
+        wait = float(os.environ.get("HARNESS_LOCK_WAIT") or 10)
+    except ValueError:
+        wait = 10.0
+    if not 0 <= wait < float("inf"):  # nan, inf or negative would wait forever or not at all
+        wait = 10.0
     if fcntl is None:
         return None, None
     try:
@@ -473,7 +480,7 @@ def lock(wait=10.0):
             return f, None
         except OSError:
             if time.monotonic() > end:
-                return None, f"memory/.index.lock held for over {wait:.0f} s — rebuilt without the lock"
+                return None, f"memory/.index.lock held for over {wait:g} s — rebuilt without the lock"
             time.sleep(0.05)
 
 
