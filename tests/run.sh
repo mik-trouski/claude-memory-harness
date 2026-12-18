@@ -73,8 +73,18 @@ out=$(idx 2>&1); [ $? -eq 0 ] && grep -q "user_bom.md" "$T/memory/MEMORY.md" && 
 rec user_t.md user d "" "inline ~~~ here [x](nope.md) and ~~~ there"
 idx 2>&1 | grep -q "❌ user_t.md: broken link → nope.md" && ok "inline ~~~ in prose is not a code fence" || bad "tilde: $(idx 2>&1)"
 rm "$T/memory/user_t.md"
-rec user_w.md user d "" "see [[nobody_here]]"
-idx 2>&1 | grep -q "⚠️  wiki links with no record: 1 — user_w.md → \[\[nobody_here\]\]" && ok "wiki link without a record → warning naming the file" || bad "wiki: $(idx 2>&1)"
+rec user_w.md user d "" "see [[tests-befor-refactor]] and [[api-rate-limits]]"
+! idx 2>&1 | grep -q "wiki link" && ok "without --hint-for: no typo check (fast, no repeating hint at every start)" || bad "typo check ran unasked"
+out=$(idx --hint-for user_w.md 2>&1)
+echo "$out" | grep -q "⚠️  user_w.md: wiki link \[\[tests-befor-refactor\]\] has no record — did you mean \[\[tests-before-refactor\]\]?" \
+  && ok "wiki link that looks like a typo → hint naming the file and the likely target" || bad "wiki typo: $out"
+! echo "$out" | grep -q "api-rate-limits" && ok "wiki link to a record not written yet → silent (as Claude Code's memory says)" || bad "future link flagged: $out"
+rec user_w2.md user d "" "see [[2026-12-02_dual-writes-live]], [[billing-migration-v2]], [[tests-before-refactors]], [[project_billing-migration.md]]"
+out=$(idx --hint-for user_w2.md 2>&1); ! echo "$out" | grep -q "wiki link" && ok "dated, versioned, plural and .md links are not called typos" || bad "false typo: $out"
+rm "$T/memory/user_w2.md"
+rec meta_x.md meta
+idx 2>&1 | grep -q "❌ meta_x.md: type 'meta' is not one of" && ok "type meta is gone: six types" || bad "meta: $(idx 2>&1)"
+rm "$T/memory/meta_x.md"
 
 long='**18.12 — a long hook**: '$(printf 'word %.0s' $(seq 1 20))'`some code here` and [a link](project_billing-migration.md) at the end'
 rec episodic_2026-12-18_long.md episodic d "  hook: \"${long//\"/\\\"}\"\n  created: 2026-12-18\n"
@@ -271,8 +281,8 @@ start >/dev/null; idx --check >/dev/null 2>&1 && ok "session start rebuilds an i
 rec user_bad.md bogus
 start | grep -q "❌ user_bad.md: type 'bogus'" && ok "record errors are shown at session start" || bad "errors hidden: $(start)"
 fresh
-rec user_w.md user d "" "see [[nobody_here]]"
-start | grep -q "⚠️  wiki links with no record" && ok "warnings are shown at session start" || bad "warnings hidden: $(start)"
+mkdir -p "$T/memory/archive"; rec archive/user_old.md user d "  status: archived\n" "see [gone](gone.md)"
+start | grep -q "⚠️  archive/user_old.md: broken link" && ok "warnings are shown at session start" || bad "warnings hidden: $(start)"
 mkdir -p "$T/memory/archive"
 for i in 1 2 3 4 5 6 7; do rec "archive/feedback_old$i.md" feedback d "  status: archived\n" "see [x](nope$i.md)"; done
 rec user_bad.md bogus
@@ -320,6 +330,9 @@ hookjson() { HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/sessio
 hookjson | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert 'setup.py' in d['systemMessage'] and 'Session start' in d['hookSpecificOutput']['additionalContext']" 2>/dev/null \
   && ok "--hook: warning goes to the user (systemMessage), full text to the model" || bad "--hook json: $(hookjson)"
 "$PY" "$T/scripts/setup.py" >/dev/null
+hookjson | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert 'Profile not filled' in d['systemMessage']" 2>/dev/null \
+  && ok "--hook: memory connected, profile empty → systemMessage says /onboard" || bad "--hook profile: $(hookjson)"
+printf '# Who I am\n\n## Me — the assistant\nJuno.\n' > "$T/identity.md"
 hookjson | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert 'systemMessage' not in d" 2>/dev/null \
   && ok "--hook: no warning → no systemMessage" || bad "--hook clean: $(hookjson)"
 echo '{broken' > "$T/.claude/settings.local.json"
@@ -327,6 +340,236 @@ out=$(start); code=$?; [ $code -eq 0 ] && echo "$out" | grep -q "cannot be read"
 echo '[]' > "$T/.claude/settings.local.json"
 out=$(start); [ $? -eq 0 ] && echo "$out" | grep -q "not a JSON object" && echo "$out" | grep -q "## Memory" \
   && ok "settings.local.json not an object → warning, rest of the start intact" || bad "start on []: $out"
+
+echo "== profile at session start"
+fresh
+start | grep -q "## ⚠️ Profile not filled" && ok "no identity.md → 'profile not filled'" || bad "missing identity: $(start | head -8)"
+printf '<!-- template: not filled yet — run /onboard -->\n# Who I am\n\n## Me — the assistant\n\n## You\n' > "$T/identity.md"
+start | grep -q "## ⚠️ Profile not filled" && ok "template identity.md → 'profile not filled'" || bad "template identity: $(start | head -8)"
+printf '# Who I am\n\n## Me — the assistant\nJuno.\n' > "$T/identity.md"
+! start | grep -q "Profile not filled" && ok "filled identity.md (sections optional) → no warning" || bad "filled identity warned"
+
+printf '\xcf\xf0\xe8\xe2\xe5\xf2\n' > "$T/identity.md"  # cp1251, not UTF-8
+out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook)
+echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert '## Memory' in d['hookSpecificOutput']['additionalContext']" 2>/dev/null \
+  && ok "identity.md not in UTF-8 → start still complete (JSON, memory health)" || bad "non-utf8 identity: $out"
+rm "$T/identity.md"
+out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook)
+echo "$out" | "$PY" -c "import json,sys;m=json.load(sys.stdin)['systemMessage'];assert 'setup.py' in m and '/onboard' in m and m.index('setup.py')<m.index('/onboard')" 2>/dev/null \
+  && ok "--hook: memory not connected and profile empty → both, setup first" || bad "systemMessage priority: $out"
+
+echo "== hint to the model after a write"
+fresh
+rec user_h.md user d "" "see [[tests-befor-refactor]]"
+out=$(hook "$T/memory/user_h.md" 2>/dev/null); code=$?
+[ $code -eq 0 ] && echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin)['hookSpecificOutput'];assert d['hookEventName']=='PostToolUse' and 'did you mean [[tests-before-refactor]]' in d['additionalContext']" 2>/dev/null \
+  && ok "likely typo in the written file → exit 0 + additionalContext hint" || bad "hint: $code $out"
+rec user_h2.md user d "" "see [[api-rate-limits]]"
+out=$(hook "$T/memory/user_h2.md" 2>/dev/null); [ $? -eq 0 ] && [ -z "$out" ] && ok "no typo → hook silent" || bad "hook not silent: $out"
+
+echo "== bash guard"
+gb() { "$PY" -c 'import json,sys;print(json.dumps({"cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$1" "$SRC" \
+  | HARNESS_GUARD_STRICT=1 "$PY" "$SRC/.claude/hooks/guard-bash.py"; }
+while IFS= read -r c; do c=$(printf '%b' "$c")
+  gb "$c" | grep -q '"permissionDecision": "ask"' && ok "asks: $(echo "$c" | head -1)" || bad "bash guard missed: $c"
+done <<'CASES'
+git commit -m x
+git -C /tmp/r commit -m x
+git -c a=b push
+cd x && git reset --hard
+git --git-dir=/x/.git clean -fd
+FOO=1 git commit
+bash -c "git add -A && git commit"
+bash -lc 'cd r; git push'
+git -C repo \\\n  commit -m "msg"
+cd repo && (git push)
+{ git commit -m x; }
+if true; then git push; fi
+function f { git push; }
+x=$(git commit)
+echo "$(git commit -m y)"
+timeout 60 git push
+timeout 0.5 git push
+env -u X git commit
+sudo -u me git push
+nice -n 5 git commit
+eval "git push"
+git commit -m -h
+git clean -fd
+git checkout -- .
+git checkout scripts/setup.py
+git checkout -f main
+git switch --discard-changes main
+git restore src/a.ts
+git rm scripts/setup.py
+git stash drop
+cat <<'EOF' > memory/x.md && git add memory && git commit -m note\nbody\nEOF
+python3 - <<'PY' && rm -rf build\nprint(1)\nPY
+bash <<'EOF'\ngit push\nEOF
+bash -s <<EOF\nrm -rf memory\nEOF
+cat <<EOF > x.md\n$(git push)\nEOF
+rm memory/junk.md
+/bin/rm memory/junk.md
+ls | xargs rm
+find memory -name x.md -delete
+find . -name '*.tmp' -exec rm {} +
+find . -name '*.tmp' -ok rm {} ';'
+# don't touch main\ngit checkout -- .\n# that's it
+# don't forget the tag\ngit push origin main
+echo "don't" && echo "$(git push)" && echo 'x'
+grep x <<< "$v"\nrm -rf out
+x=$(( 1 << 4 ))\nrm -rf out
+node -e 'console.log(1<<3)'\ngit push
+git log --format='%h <<%an>>'\ngit push
+cat <<-'EOF' > x\n\tbody\n\tEOF\ngit push
+git -C scripts checkout setup.py
+cd scripts && git checkout setup.py
+git checkout '*.py'
+git checkout main scripts/setup.py
+git checkout main src/a.ts src/b.ts
+cd "$CLAUDE_PROJECT_DIR" && git checkout tests/run.sh
+git -C "$REPO" checkout tests/run.sh
+cd scripts; cd -; git checkout tests/run.sh
+(cd scripts) && git checkout tests/run.sh
+cd ~/x && git checkout tests/run.sh
+git restore --staged --worktree a.ts
+git switch -f main
+git stash clear
+git checkout .
+CASES
+while IFS= read -r c; do c=$(printf '%b' "$c")
+  [ -z "$(gb "$c")" ] && ok "passes: $(echo "$c" | head -1)" || bad "bash guard false alarm: $c"
+done <<'CASES'
+git status
+git log --grep commit
+git diff
+git add -A
+echo git commit
+git show HEAD:commit.txt
+git commit --dry-run
+git push --dry-run
+git clean -n
+git clean -nf
+git commit --help
+git restore --staged a.ts
+git rm --cached x
+git checkout main
+cd scripts && git checkout main
+git checkout -b scripts
+git switch -c feature
+echo "a; git commit later"
+echo 'literal $(git push) text'
+cat > notes.md <<EOF\ngit push origin main\nEOF
+cat > memory/feedback_no-force.md <<'EOF'\nNever run `git push --force` or `rm -rf node_modules`.\nEOF
+cat <<'END-NOTE' > x.md\nrm old entries\nEND-NOTE
+python3 - <<'PY'\nprint("git commit; rm x")\nPY
+echo hi > memory/user_note.md
+sed -i '' 's/a/b/' scripts/memory-index.py
+cp a.md b.md
+grep -rn rm scripts/
+python3 scripts/memory-index.py
+npm test
+# just a comment: git push later
+echo hi # rm -rf everything
+CASES
+printf '{"tool_input":{"command":"git commit"' | HARNESS_GUARD_STRICT= "$PY" "$SRC/.claude/hooks/guard-bash.py" >/dev/null 2>&1 \
+  && ok "bash guard: broken input → exit 0, Bash not blocked" || bad "bash guard broke on bad input"
+
+echo "== protected files changed through Bash"
+fresh
+cp -R "$SRC/.claude/settings.json" "$T/.claude/"; echo "# p" > "$T/CLAUDE.md"; mkdir -p "$T/tmp"
+wp() { echo "{\"hook_event_name\":\"$1\",\"tool_use_id\":\"$2\"}" | TMPDIR="$T/tmp" HARNESS_GUARD_STRICT=1 CLAUDE_PROJECT_DIR="$T" "$PY" "$T/.claude/hooks/watch-protected.py"; }
+wp PreToolUse c1; echo x >> "$T/CLAUDE.md"; sed -i.bak 's/import/import /' "$T/scripts/setup.py" && rm "$T/scripts/setup.py.bak"
+out=$(wp PostToolUse c1)
+echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessage'];c=d['hookSpecificOutput']['additionalContext'];assert 'CLAUDE.md' in m and 'scripts/setup.py' in m and 'git diff' in m and 'git checkout' in c" 2>/dev/null \
+  && ok "CLAUDE.md and a script changed in the shell → user notice + note to the model" || bad "watch: $out"
+wp PreToolUse c1f; echo y >> "$T/CLAUDE.md"
+out=$(wp PostToolUseFailure c1f); echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert d['hookSpecificOutput']['hookEventName']=='PostToolUseFailure' and 'CLAUDE.md' in d['systemMessage']" 2>/dev/null \
+  && ok "a failing command that changed CLAUDE.md → still reported (PostToolUseFailure)" || bad "failure not watched: $out"
+"$PY" "$T/scripts/setup.py" >/dev/null
+wp PreToolUse c2; echo note > "$T/memory/user_n.md"
+"$PY" - "$T/.claude/settings.local.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); d["autoMemoryDirectory"]="/elsewhere"; d.setdefault("permissions",{})["allow"]=["Bash(npm test)"]
+json.dump(d,open(sys.argv[1],"w"))
+PY
+mkdir -p "$T/scripts/__pycache__" "$T/scripts/node_modules/x" "$T/.claude/worktrees/w1"
+echo b > "$T/scripts/__pycache__/x.pyc"; echo m > "$T/scripts/node_modules/x/i.js"; echo w > "$T/.claude/worktrees/w1/CLAUDE.md"
+[ -z "$(wp PostToolUse c2)" ] && ok "memory records, setup.py's path, 'don't ask again', caches, worktrees → silent" || bad "watch false alarm: $(wp PostToolUse c2)"
+wp PreToolUse c2b
+"$PY" - "$T/.claude/settings.local.json" <<'PY'
+import json,sys
+d=json.load(open(sys.argv[1])); d["disableAllHooks"]=True; json.dump(d,open(sys.argv[1],"w"))
+PY
+wp PostToolUse c2b | grep -q "settings.local.json" && ok "settings.local.json: disableAllHooks → reported" || bad "local settings change missed"
+wp PreToolUse c3; echo new > "$T/identity.md"; rm "$T/.claude/hooks/memory-reindex.py"
+out=$(wp PostToolUse c3); echo "$out" | grep -q "identity.md" && echo "$out" | grep -q "memory-reindex.py" \
+  && ok "a protected file created or deleted → reported" || bad "watch create/delete: $out"
+if [ -z "$ROOT_USER" ]; then
+  mkdir -p "$T/.claude/skills/locked"; chmod 000 "$T/.claude/skills/locked"
+  wp PreToolUse c3u; echo z >> "$T/CLAUDE.md"
+  out=$(wp PostToolUse c3u); chmod 755 "$T/.claude/skills/locked"
+  echo "$out" | grep -q "CLAUDE.md" && ! echo "$out" | grep -q "skills" && ok "an unreadable folder does not switch the watch off" || bad "unreadable: $out"
+fi
+[ -z "$(wp PostToolUse c-unknown)" ] && ok "PostToolUse without a matching PreToolUse → silent" || bad "watch without snapshot"
+wp PreToolUse c4; wp PreToolUse c5; echo y >> "$T/CLAUDE.md"
+[ -n "$(wp PostToolUse c4)" ] && [ -n "$(wp PostToolUse c5)" ] && ok "two calls at once: each compares its own snapshot" || bad "parallel calls"
+[ -z "$(ls "$T"/tmp/claude-harness-*/ 2>/dev/null)" ] && ok "state files removed after each call" || bad "state left: $(ls "$T"/tmp/claude-harness-*/)"
+d=$(ls -d "$T"/tmp/claude-harness-* | head -1); [ "$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")" = 700 ] \
+  && ok "state directory is private (0700)" || bad "state dir mode"
+
+echo "== MEMORY.md guard"
+fresh
+mg() { "$PY" -c 'import json,sys;print(json.dumps({"tool_name":sys.argv[1],"tool_input":json.loads(sys.argv[2])}))' "$1" "$2" \
+  | HARNESS_GUARD_STRICT=1 CLAUDE_PROJECT_DIR="$T" "$PY" "$T/.claude/hooks/guard-memory-index.py"; }
+M="$T/memory/MEMORY.md"
+cur=$(cat "$M")
+j() { "$PY" -c 'import json,sys;print(json.dumps(dict(zip(sys.argv[1::2],sys.argv[2::2]))))' "$@"; }
+[ -z "$(mg Write "$(j file_path "$M" content "$cur
+- [Billing](project_billing-migration.md) — appended")")" ] && ok "Write that only appends a pointer → allowed" || bad "pointer append asked"
+mg Write "$(j file_path "$M" content "$cur
+Alex is on call this week.")" | grep -q '"ask"' && ok "Write that adds prose → ask" || bad "prose not caught"
+mg Edit "$(j file_path "$M" old_string "Memory dispatcher." new_string "Memory dispatcher. Notes: Alex on call.")" | grep -q '"ask"' \
+  && ok "Edit of the header → ask" || bad "header edit not caught"
+mg Edit "$(j file_path "$M" old_string "## Recent" new_string "## Recent
+- [Billing](project_billing-migration.md) — inserted")" | grep -q '"ask"' && bad "pointer insert asked" || ok "Edit that inserts a pointer line → allowed"
+mg Edit "$(j file_path "$M" old_string "## Recent" new_string "## Latest")" | grep -q '"ask"' && ok "Edit inside the generated block → ask" || bad "generated edit not caught"
+line=$(grep -m1 "^- \[" "$M")
+mg Edit "$(j file_path "$M" old_string "$line" new_string "- [Billing](project_billing-migration.md) — swapped")" | grep -q '"ask"' \
+  && ok "Edit that swaps a line for another pointer → ask" || bad "swap not caught"
+mg Edit "$(j file_path "$M" old_string "$line
+" new_string "")" | grep -q '"ask"' && ok "Edit that deletes a line → ask" || bad "delete not caught"
+[ -z "$(mg Edit "$(j file_path "$T/memory/user_x.md" old_string a new_string b)")" ] && ok "other files → guard silent" || bad "guard touched another file"
+mg Edit "$(j file_path "$M" old_string "no such text" new_string x)" | grep -q '"ask"' && ok "edit the guard cannot check → ask" || bad "unchecked edit allowed"
+mg Edit "$(j file_path "$M" old_string "# Memory" new_string "# Memory
+- [Billing](project_billing-migration.md) — in the header")" | grep -q '"ask"' && ok "pointer inserted into the user's header → ask" || bad "header pointer allowed"
+"$PY" - "$M" > "$T/me.json" <<'PY'
+import json,sys
+print(json.dumps({"file_path":sys.argv[1],"edits":[{"old_string":"## Recent","new_string":"## Recent\n- [B](project_billing-migration.md) — x"}]}))
+PY
+[ -z "$(mg MultiEdit "$(cat "$T/me.json")")" ] && ok "MultiEdit that inserts a pointer → allowed" || bad "MultiEdit pointer asked"
+"$PY" - "$M" > "$T/me.json" <<'PY'
+import json,sys
+print(json.dumps({"file_path":sys.argv[1],"edits":[{"old_string":"## Recent","new_string":"## Recent\n- [B](project_billing-migration.md) — x"},{"old_string":"# Memory","new_string":"# Memory\nnote"}]}))
+PY
+mg MultiEdit "$(cat "$T/me.json")" | grep -q '"ask"' && ok "MultiEdit with prose in a later edit → ask" || bad "MultiEdit prose allowed"
+mg Write "$(j file_path "$T/memory/memory.md" content "anything")" | grep -q '"ask"' && ok "memory.md in another case → still guarded" || bad "case bypass"
+rm "$M"; mg Write "$(j file_path "$M" content "# Memory
+notes")" | grep -q '"ask"' && ok "MEMORY.md does not exist yet: a Write with prose → ask" || bad "fresh MEMORY.md allowed"
+
+echo "== settings"
+"$PY" - "$SRC/.claude/settings.json" <<'PY' && ok "settings: ask rules and both guards are wired" || bad "settings changed: ask rules or guards missing"
+import json,sys
+s=json.load(open(sys.argv[1])); ask=set(s["permissions"]["ask"])
+need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/memory/rules.toml)","Edit(/.claude/**)","Edit(/scripts/**)","Bash(rm:*)"}
+assert need <= ask, need-ask
+cmds=" ".join(h["command"] for g in s["hooks"]["PreToolUse"] for h in g["hooks"])
+assert "guard-bash.py" in cmds and "guard-memory-index.py" in cmds and "watch-protected.py" in cmds
+post=" ".join(h["command"] for g in s["hooks"]["PostToolUse"] if g["matcher"]=="Bash" for h in g["hooks"])
+assert "watch-protected.py" in post
+fail=" ".join(h["command"] for g in s["hooks"].get("PostToolUseFailure",[]) if g["matcher"]=="Bash" for h in g["hooks"])
+assert "watch-protected.py" in fail
+PY
 
 echo; echo "$P/$((P+F))"
 [ $F -eq 0 ]

@@ -23,9 +23,10 @@ memory/.index.lock: otherwise the one that read the files first could write last
 
   python3 scripts/memory-index.py            rebuild MEMORY.md and hubs
   python3 scripts/memory-index.py --check    check only: schema, links, rules, index matches the files
+  python3 scripts/memory-index.py --hint-for user_x.md   also hint likely wiki-link typos in that record
 Exit: 0 — clean; 1 — problems (--check) or schema errors; 2 — over the ceiling, nothing written; 3 — crashed.
 """
-import argparse, os, re, sys, time, traceback, urllib.parse
+import argparse, difflib, os, re, sys, time, traceback, urllib.parse
 
 try:
     import fcntl  # macOS / Linux; without it (Windows) rebuilds are not serialized
@@ -37,7 +38,7 @@ MEM = os.path.join(ROOT, "memory")
 INDEX = os.path.join(MEM, "MEMORY.md")
 RULES = os.path.join(MEM, "rules.toml")
 
-TYPES = ["feedback", "pattern", "user", "meta", "reference", "project", "episodic"]  # output order
+TYPES = ["feedback", "pattern", "user", "reference", "project", "episodic"]  # output order
 STATUSES = {"draft", "active", "stale", "archived"}
 LOADS = {"always", "index", "search"}
 SEARCH_TYPES = {"episodic", "reference", "project"}  # found by search, not listed in the index by default
@@ -257,10 +258,30 @@ def collect():
     return recs, rules, errors, warnings
 
 
-def wiki_unresolved(recs):
+def wiki_typos(recs, rel):
+    """→ [(link, likely target)] for one record. A [[link]] to a record that does not exist yet is fine —
+    Claude Code's own memory instructions say so (a note of something worth writing). Only a link that
+    looks like a typo of an existing name is reported: a connection silently lost. Names that differ
+    by digits only (dated or versioned series) or by an added prefix/suffix (`user_role` → `user_roles`)
+    are meant to differ. Checked for the file just written only: against every record on every start
+    it would be slow on a large memory and repeat the same hint forever."""
     known = {r["stem"] for r in recs} | {r["name"] for r in recs} | {r["slug"] for r in recs}
-    return [(r["rel"], m.group(1).strip()) for r in recs for m in WIKI.finditer(CODE.sub("", r["body"]))
-            if m.group(1).strip() not in known and os.path.basename(m.group(1).strip()) not in known]
+    names = sorted(known)
+    out = []
+    for r in recs:
+        if r["rel"] != rel:
+            continue
+        for m in WIKI.finditer(CODE.sub("", r["body"])):
+            t = m.group(1).strip()  # [[name.md]] is covered below: an added suffix, not a typo
+            if t in known or os.path.basename(t) in known:
+                continue
+            for near in difflib.get_close_matches(t, names, n=3, cutoff=0.85):
+                if re.sub(r"\d", "", near) == re.sub(r"\d", "", t) or near.startswith(t) or t.startswith(near) \
+                        or near.endswith(t) or t.endswith(near):
+                    continue
+                out.append((t, near))
+                break
+    return out
 
 
 RECENT_MAX = 110  # hook length in "Recent"; the full hook is in hub-episodic.md
@@ -362,6 +383,7 @@ def absorb(tail, recs):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--hint-for", metavar="REL", help="also look for likely wiki-link typos in this record (reindex hook)")
     a = ap.parse_args()
 
     if not os.path.isdir(MEM):
@@ -397,9 +419,9 @@ def main():
     size, lines = len(text.encode("utf-8")), text.count("\n")
     idx_size = len(auto.split("## Index")[1].split("## Hubs")[0].encode("utf-8"))
     rules_size = len(auto.split("## Rules")[1].split("## Index")[0].encode("utf-8"))
-    wiki = wiki_unresolved(recs)
-    if wiki:
-        warnings.append(f"wiki links with no record: {len(wiki)} — " + ", ".join(f"{r} → [[{t}]]" for r, t in wiki[:3]))
+    if a.hint_for:  # the reindex hook passes these to the model as a hint for the file it just wrote
+        warnings += [f"{a.hint_for}: wiki link [[{t}]] has no record — did you mean [[{near}]]?"
+                     for t, near in wiki_typos(recs, a.hint_for)]
     loads = {}
     for r in recs:
         loads[r["load"]] = loads.get(r["load"], 0) + 1

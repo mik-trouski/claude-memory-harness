@@ -4,6 +4,7 @@
 Prints, and Claude Code adds to the session context:
   0. a warning first, if auto-memory does not point at this repo's memory/ (setup.py never run,
      or the folder was moved) — otherwise memories silently go to ~/.claude/projects/…;
+     and if identity.md is still the empty template (onboarding not done);
   1. memory health — rebuilds the index (picks up writes the reindex hook never saw: Bash, pointers
      appended to MEMORY.md) and shows its status line, problems and warnings;
   2. open loops whose trigger date has come (cos/loops.md), plus rows that cannot be parsed.
@@ -44,6 +45,23 @@ def memory_location():
     if os.path.realpath(os.path.expanduser(got)) != want:
         return ["## ⚠️ Memory points elsewhere", f"- autoMemoryDirectory is {got}, this repo's memory is {want} (folder moved or copied?).", f"- {fix}"]
     return []
+
+
+TEMPLATE_MARK = "<!-- template: not filled yet"  # /onboard removes it from identity.md
+
+
+def profile_state():
+    """→ warning lines while identity.md is missing or still the template; [] once onboarding filled it.
+    Goes by the marker, not by which sections are filled: every section but the name is optional."""
+    p = os.path.join(ROOT, "identity.md")
+    try:
+        filled = TEMPLATE_MARK not in open(p, encoding="utf-8", errors="replace").read()  # any encoding: never lose the start
+    except OSError:
+        filled = False
+    if filled:
+        return []
+    return ["## ⚠️ Profile not filled", "- identity.md is still the template: I don't know who you are or who I am yet.",
+            "- Tell the user before anything else: run `/onboard` to set up the assistant (a few minutes)."]
 
 
 def memory_health():
@@ -94,8 +112,9 @@ def due_loops():
 
 
 def main():
-    where = memory_location()
-    out = [f"# Session start · {TODAY.isoformat()}", ""] + (where + [""] if where else []) + ["## Memory"] + memory_health()
+    where, profile = memory_location(), profile_state()
+    out = [f"# Session start · {TODAY.isoformat()}", ""] + (where + [""] if where else []) + (profile + [""] if profile else []) \
+        + ["## Memory"] + memory_health()
     got = due_loops()
     if got is None:
         out += ["", "_No cos/loops.md — loops are off._"]
@@ -112,8 +131,13 @@ def main():
     # As a hook: the text goes to the model as context. A setup warning also goes straight to the user
     # (systemMessage): a live run showed the model may answer the question and never mention it.
     res = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+    notes = []  # both, setup first: onboarding needs connected memory
     if where:
-        res["systemMessage"] = "⚠️ " + where[0].lstrip("# ⚠️") + " — run: python3 scripts/setup.py, then restart Claude Code."
+        notes.append("⚠️ " + where[0].lstrip("# ⚠️") + " — run: python3 scripts/setup.py, then restart Claude Code.")
+    if profile:
+        notes.append("⚠️ Profile not filled — run /onboard" + (" after that." if where else "."))
+    if notes:
+        res["systemMessage"] = " ".join(notes)
     print(json.dumps(res, ensure_ascii=False))
     return 0
 
