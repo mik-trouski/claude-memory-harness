@@ -369,7 +369,7 @@ out=$(hook "$T/memory/user_h2.md" 2>/dev/null); [ $? -eq 0 ] && [ -z "$out" ] &&
 
 echo "== bash guard"
 gb() { "$PY" -c 'import json,sys;print(json.dumps({"cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$1" "$SRC" \
-  | HARNESS_GUARD_STRICT=1 "$PY" "$SRC/.claude/hooks/guard-bash.py"; }
+  | TMPDIR="${TMPDIR:-/tmp}" HARNESS_GUARD_STRICT=1 "$PY" "$SRC/.claude/hooks/guard-bash.py"; }
 while IFS= read -r c; do c=$(printf '%b' "$c")
   gb "$c" | grep -q '"permissionDecision": "ask"' && ok "asks: $(echo "$c" | head -1)" || bad "bash guard missed: $c"
 done <<'CASES'
@@ -404,12 +404,27 @@ git restore src/a.ts
 git rm scripts/setup.py
 git stash drop
 cat <<'EOF' > memory/x.md && git add memory && git commit -m note\nbody\nEOF
-python3 - <<'PY' && rm -rf build\nprint(1)\nPY
+python3 - <<'PY' && git push\nprint(1)\nPY
 bash <<'EOF'\ngit push\nEOF
 bash -s <<EOF\nrm -rf memory\nEOF
 cat <<EOF > x.md\n$(git push)\nEOF
 rm memory/junk.md
 /bin/rm memory/junk.md
+rm CLAUDE.md
+unlink identity.md
+rm -rf scripts
+rm -rf .
+rm -rf *
+rm -rf mem*
+rm "$X"
+cd memory && rm x.md
+rm -rf /
+rm -rf --no-preserve-root /
+rm -rf "$CLAUDE_PROJECT_DIR"/memory
+pushd memory; rm x
+rm -rf $PWD/memory
+rm -rf ${PWD}/scripts
+rm -rf $OLDPWD/memory
 ls | xargs rm
 find memory -name x.md -delete
 find . -name '*.tmp' -exec rm {} +
@@ -417,8 +432,8 @@ find . -name '*.tmp' -ok rm {} ';'
 # don't touch main\ngit checkout -- .\n# that's it
 # don't forget the tag\ngit push origin main
 echo "don't" && echo "$(git push)" && echo 'x'
-grep x <<< "$v"\nrm -rf out
-x=$(( 1 << 4 ))\nrm -rf out
+grep x <<< "$v"\ngit push
+x=$(( 1 << 4 ))\ngit push
 node -e 'console.log(1<<3)'\ngit push
 git log --format='%h <<%an>>'\ngit push
 cat <<-'EOF' > x\n\tbody\n\tEOF\ngit push
@@ -471,7 +486,23 @@ python3 scripts/memory-index.py
 npm test
 # just a comment: git push later
 echo hi # rm -rf everything
+rm -rf /tmp/scratch
+rm -rf /tmp/x*
+rm -f build/out.o
+rm -rf build/*
+cd /usr/share && rm -rf *
+find build -name '*.o' -delete
+rm -rf examples
+rm -rf ~/Downloads/x
+rm -- -weird
+rm -rf "$TMPDIR/x"
+rm -rf scripts/__pycache__ .pytest_cache tests/__pycache__
 CASES
+if [ "$(uname)" = Darwin ]; then
+  for c in 'rm -rf MEMORY' 'rm CLAUDE.MD' 'rm Memory/x.md'; do
+    gb "$c" | grep -q '"ask"' && ok "asks (macOS ignores case): $c" || bad "case bypass: $c"; done
+fi
+ln -s "$SRC/memory" "$SRC/.link-$$" && { gb "rm -rf .link-$$/not-there.md" | grep -q '"ask"' && ok "asks: rm through a symlink into memory/, leaf missing" || bad "symlink bypass"; rm "$SRC/.link-$$"; }
 printf '{"tool_input":{"command":"git commit"' | HARNESS_GUARD_STRICT= "$PY" "$SRC/.claude/hooks/guard-bash.py" >/dev/null 2>&1 \
   && ok "bash guard: broken input → exit 0, Bash not blocked" || bad "bash guard broke on bad input"
 
@@ -561,7 +592,8 @@ echo "== settings"
 "$PY" - "$SRC/.claude/settings.json" <<'PY' && ok "settings: ask rules and both guards are wired" || bad "settings changed: ask rules or guards missing"
 import json,sys
 s=json.load(open(sys.argv[1])); ask=set(s["permissions"]["ask"])
-need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/memory/rules.toml)","Edit(/.claude/**)","Edit(/scripts/**)","Bash(rm:*)"}
+need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/memory/rules.toml)","Edit(/.claude/**)","Edit(/scripts/**)"}
+assert "Bash(rm:*)" not in ask, "rm is judged by guard-bash (paths), a prefix rule would ask for every rm"
 assert need <= ask, need-ask
 cmds=" ".join(h["command"] for g in s["hooks"]["PreToolUse"] for h in g["hooks"])
 assert "guard-bash.py" in cmds and "guard-memory-index.py" in cmds and "watch-protected.py" in cmds

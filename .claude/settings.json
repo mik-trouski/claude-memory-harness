@@ -8,7 +8,6 @@
       "Edit(/memory/rules.toml)",
       "Edit(/.claude/**)",
       "Edit(/scripts/**)",
-      "Bash(rm:*)",
       "Bash(git commit:*)",
       "Bash(git push:*)",
       "Bash(git reset:*)",
