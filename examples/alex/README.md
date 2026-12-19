@@ -13,7 +13,7 @@ Alex uses one assistant for four areas: work (a billing migration), Portuguese, 
 | [memory/MEMORY.md](memory/MEMORY.md) | Generated every session: rules word for word, one line per indexed record, hubs, the three latest sessions |
 | [memory/rules.toml](memory/rules.toml) | The two rules — text only the user writes |
 | [memory/hub-project.md](memory/hub-project.md) | A hub: every record of a type, including search-only, stale and archived ones |
-| [cos/loops.md](cos/loops.md) | Promises, waits, watches and reminders with trigger dates; closed ones with evidence |
+| [cos/loops.md](cos/loops.md) | Promises, waits, watches and reminders with trigger dates; closed ones with evidence. `billing-cutover-check` is past its trigger: the kind of loop the start hook raises |
 
 ## Records and what each one demonstrates
 
@@ -24,7 +24,7 @@ Alex uses one assistant for four areas: work (a billing migration), Portuguese, 
 | [feedback_runbook-format](memory/feedback_runbook-format.md) | work | An ordinary preference: one line in the index, Why / How to apply |
 | [feedback_one-change-per-week](memory/feedback_one-change-per-week.md) | running | A preference learned after a mistake |
 | [user_deple-writing-weakest](memory/user_deple-writing-weakest.md) | Portuguese | A fact about the user that changes how the assistant works |
-| [pattern_gender-errors-agem](memory/pattern_gender-errors-agem.md) | Portuguese | A pattern: seen 3+ times, each time a line under `## Evidence` |
+| [pattern_gender-errors-agem](memory/pattern_gender-errors-agem.md) | Portuguese | A pattern: three sessions, each a line under `## Evidence` linked to where memory shows it |
 | [pattern_skips-runs-after-late-meetings](memory/pattern_skips-runs-after-late-meetings.md) | running | A pattern about a habit, not a skill; proposed by `/session-save`, written on the user's yes |
 | [project_billing-migration](memory/project_billing-migration.md) | work | A decision with its reason |
 | [project_deple-not-ciple](memory/project_deple-not-ciple.md) | Portuguese | A decision in a non-work area |
@@ -33,12 +33,14 @@ Alex uses one assistant for four areas: work (a billing migration), Portuguese, 
 | [reference_diff-job-dashboard](memory/reference_diff-job-dashboard.md) | work | Where something lives outside the folder |
 | [reference_financas-portal](memory/reference_financas-portal.md) | life | The same, for life admin |
 | [reference_diff-job-cron-host](memory/reference_diff-job-cron-host.md) | work | `status: stale` — outdated, kept, pointing to what replaced it |
-| [episodic_2026-12-01_dual-writes-live](memory/episodic_2026-12-01_dual-writes-live.md) | work | A session summary; the start of a chain |
+| [episodic_2026-12-01_dual-writes-live](memory/episodic_2026-12-01_dual-writes-live.md) | work + Portuguese | A session summary; the start of a chain |
 | [episodic_2026-12-05_landlord-email](memory/episodic_2026-12-05_landlord-email.md) | life + Portuguese | One session, two areas |
 | [episodic_2026-12-08_half-marathon-plan](memory/episodic_2026-12-08_half-marathon-plan.md) | running | An area added after onboarding |
 | [episodic_2026-12-12_cutover-dry-run](memory/episodic_2026-12-12_cutover-dry-run.md) | work | A chain: links to the previous session of the same line |
-| [episodic_2026-12-15_deple-mock](memory/episodic_2026-12-15_deple-mock.md) | Portuguese | A session that updates a `user` record |
-| [episodic_2026-12-17_week-review](memory/episodic_2026-12-17_week-review.md) | running | The session where a pattern was proposed and accepted; six sessions, three in "Recent": the index stays small |
+| [episodic_2026-12-15_deple-mock](memory/episodic_2026-12-15_deple-mock.md) | Portuguese | A session that creates a `user` record and, through `/session-save`, a pattern |
+| [episodic_2026-12-17_week-review](memory/episodic_2026-12-17_week-review.md) | running | The second pattern proposed and accepted; six sessions, three in "Recent": the index stays small |
+
+Each episode carries `originSessionId`: by it a second `/session-save` in the same session extends that episode instead of writing another.
 
 `[[links]]` between records make them a graph. GitHub shows them as plain text: find the target by its file name.
 

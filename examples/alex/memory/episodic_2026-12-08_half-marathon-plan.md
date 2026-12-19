@@ -7,12 +7,13 @@ metadata:
   hook: "**08.12 — running added**: new area in the profile; 14-week plan to the half marathon"
   created: 2026-12-08
   updated: 2026-12-08
+  originSessionId: 704df0da-e95c-4d3b-bd81-6a2ddde27c6f
 ---
 
 First episode on running.
 
 ## What happened
-Alex asked to add running as an area. Added to the profile with Alex's yes; drew up a 14-week plan toward the half marathon in March: three runs a week, a long run on Sunday.
+Alex asked to add running as an area. Added to the profile with Alex's yes; drew up a 14-week plan toward the half marathon in March: three runs a week, a long run on Saturday.
 
 ## Decisions
 - Changes to the plan — one per week: [[feedback_one-change-per-week]].

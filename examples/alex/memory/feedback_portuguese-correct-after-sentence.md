@@ -7,7 +7,7 @@ metadata:
   load: always
   hook: "correct after the sentence, not mid-sentence"
   created: 2026-11-22
-  updated: 2026-11-22
+  updated: 2026-12-15
 ---
 
 In Portuguese practice, I correct after the sentence is finished, never in the middle of it.

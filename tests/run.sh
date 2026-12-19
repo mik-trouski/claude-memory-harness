@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/run.sh — regression for the memory mechanics on throwaway copies of the repo.
-# Uses tests/fixtures/, not your memory/ or the example, so it keeps passing as your memory grows.
+# Uses tests/fixtures/, not your memory/, so it keeps passing as your memory grows; examples/alex is checked as shipped.
 #   bash tests/run.sh                        → one line per case and "N/N"; exit 1 if anything fails
 #   PY=/usr/bin/python3 bash tests/run.sh    → the same on another interpreter
 set -u
@@ -81,7 +81,31 @@ stems = {os.path.splitext(os.path.basename(p))[0] for p in ps}
 print(" ".join(sorted({f"{os.path.relpath(p, b)}→{l}" for p in ps for l in re.findall(r"\[\[([^\]|#]+)", open(p, encoding="utf-8").read()) if l not in stems})))
 EOF
 )
-[ -z "$dangling" ] && ok "every [[link]] in the example has a record (--check does not check wiki links)" || bad "example dangling links: $dangling"
+rc=$?; [ $rc -eq 0 ] && [ -z "$dangling" ] && ok "every [[link]] in the example has a record (--check does not check wiki links)" || bad "example dangling links: $dangling"
+evid=$("$PY" - "$E/memory" <<'EOF'
+import glob, os, re, sys
+b = sys.argv[1]; bad = []
+for p in sorted(glob.glob(b + "/pattern_*.md")):
+    s = open(p, encoding="utf-8").read(); n = os.path.basename(p)
+    if "\n## Evidence\n" not in s: bad.append(f"{n}: no ## Evidence"); continue
+    ev = re.split(r"^## ", s.split("\n## Evidence\n", 1)[1], flags=re.M)[0]
+    lines = re.findall(r"^- (\d{4}-\d{2}-\d{2}): .*?(?:\[→ ([^\]]+)\])?$", ev, re.M)
+    bad += [f"{n}: malformed evidence line {l[:30]}" for l in re.findall(r"^- .*$", ev, re.M) if not re.match(r"- \d{4}-\d{2}-\d{2}: ", l)]
+    if len(lines) < 3: bad.append(f"{n}: {len(lines)} evidence lines")
+    for date, src in lines:
+        if not src or not os.path.exists(f"{b}/{src}.md"): bad.append(f"{n}: {date} has no source in memory")
+        elif not src.startswith("episodic_" + date): bad.append(f"{n}: {date} linked to {src} — another day")
+    cnt = re.search(r"evidence_count: (\d+)", s); last = re.search(r"last_evidence: (\S+)", s)
+    h = re.search(r"hook: (.*)", s); times = h and re.search(r"\((\d+)×\)", h.group(1))
+    if not cnt or int(cnt.group(1)) < len(lines): bad.append(f"{n}: evidence_count")
+    elif times and times.group(1) != cnt.group(1): bad.append(f"{n}: hook ({times.group(1)}×) ≠ evidence_count {cnt.group(1)}")
+    if not last or not lines or last.group(1) != lines[-1][0]: bad.append(f"{n}: last_evidence")
+ids = [re.search(r"originSessionId: (\S+)", open(p, encoding="utf-8").read()) for p in glob.glob(b + "/episodic_*.md")]
+if not all(ids) or len({i.group(1) for i in ids}) != len(ids): bad.append("episodes: originSessionId missing or repeated")
+print("; ".join(bad))
+EOF
+)
+rc=$?; [ $rc -eq 0 ] && [ -z "$evid" ] && ok "example patterns: 3+ evidence lines, each linked to that day's episode; count, hook and date agree; episodes carry distinct originSessionId" || bad "example evidence: $evid"
 
 echo "== schema"
 fresh

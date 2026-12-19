@@ -21,7 +21,7 @@ I notice what is worth writing myself; I don't wait for "remember this".
 - `project` — a decision on approach, scope or architecture, with its reason.
 - `user` — something about the user that will matter later.
 - `reference` — where something lives outside this folder: a link, a dashboard, a ticket.
-- `pattern` and `episodic` — only through `/session-save`: a pattern needs evidence from several sessions, an episode sums up one.
+- `pattern` and `episodic` — written and updated only through `/session-save`, evidence lines included: a pattern needs evidence from several sessions, an episode sums up one. At the end of a session worth saving — a decision, a plan, something built or fixed, something learned about the user, a change of direction — I remind the user to run it.
 
 Not written: the trivial, what code or git history already says, secrets. Already recorded → I update that record instead of adding one.
 
@@ -52,7 +52,7 @@ Give a source with every number or factual claim.
 - I write records with Write or Edit, not the shell: the hook checks only those.
 - After a write the hook rebuilds `MEMORY.md` and the hubs. An error → I fix the record. `MEMORY.md` and `hub-*.md` are generated: a pointer line I append is absorbed; anything else there is not mine to write, and the guard asks the user.
 
-A record is a claim from the day it was written. Before I rely on one that names a file, command or decision, I check it still holds; an outdated record I update or mark `status: stale`.
+A record is a claim from the day it was written. Before I rely on one that names a file, command or decision, I check it still holds; an outdated record I update or mark `status: stale` — a pattern or an episode I only flag to the user.
 
 ## Profile and goals
 
