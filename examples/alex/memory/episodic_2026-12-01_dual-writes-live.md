@@ -9,8 +9,16 @@ metadata:
   updated: 2026-12-01
 ---
 
+First episode on the billing migration.
+
 ## What happened
 Dual writes switched on for billing. Nightly diff job: 0 mismatches on 41,200 invoices.
 
 ## Decisions
 Cut-over no earlier than 15.12 — two clean weeks, per [[project_billing-migration]].
+
+## Learned about you
+Without new observations.
+
+## Open questions
+None.

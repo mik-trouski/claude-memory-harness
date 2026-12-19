@@ -313,13 +313,18 @@ def render(recs, rules, header, tail):
     else:
         out.append("_None yet: only the user sets `load: always`._")
     out += ["", "## Index", ""]
+    indexed = False
     for t in TYPES:
         items = sorted((r for r in live if r["load"] == "index" and r["type"] == t), key=order)
         if items:
+            indexed = True
             out += ["**" + t + ":** " + " · ".join(f"[{r['slug']}]({r['file']}) — {r['hook']}" for r in items), ""]
+    if not indexed:  # an empty heading reads like a bug to someone opening a fresh clone
+        out += ["_Nothing yet: feedback, user and pattern records get a line here; the rest is in the hubs._", ""]
     counts = {t: sum(1 for r in recs if r["type"] == t) for t in TYPES}
-    out += ["## Hubs", "", "Every record by type, including those without an index line and the archive: "
-            + " · ".join(f"[{t}](hub-{t}.md) {n}" for t, n in counts.items() if n), "", "## Recent", ""]
+    hub_links = " · ".join(f"[{t}](hub-{t}.md) {n}" for t, n in counts.items() if n)
+    out += ["## Hubs", "", ("Every record by type, including those without an index line and the archive: " + hub_links)
+            if hub_links else "_No records yet._", "", "## Recent", ""]
     eps = sorted((r for r in live if r["type"] == "episodic"), key=lambda r: (r["when"], r["mtime"], r["stem"]), reverse=True)[:3]
     out += [f"- [{r['slug']}]({r['file']}) — {clip(r['hook'])}" for r in eps] or ["_No sessions saved yet._"]
     out += ["", END]
@@ -451,7 +456,8 @@ def main():
     status = f"🔴 problems {bad}" if bad else "🟢"
     sizes = ("MEMORY.md not rebuilt" if frozen else  # no numbers for a build that is not written
              f"MEMORY.md {size} bytes, {lines} lines (rules {rules_size}, index {idx_size}) · target {TARGET}, ceiling {CEILING}")
-    report = [f"memory-index: {status} · records {len(recs)} ({', '.join(f'{k} {v}' for k, v in sorted(loads.items()))}) · {sizes}"]
+    by_load = ", ".join(f"{k} {v}" for k, v in sorted(loads.items()))
+    report = [f"memory-index: {status} · records {len(recs)}{f' ({by_load})' if by_load else ''} · {sizes}"]
     if absorbed and not frozen:
         report.append(f"  absorbed model pointers: {len(absorbed)}")
     report += [f"  ❌ {e}" for e in errors + stale] + [f"  ⚠️  {w}" for w in warnings]  # errors first: callers cap the lines

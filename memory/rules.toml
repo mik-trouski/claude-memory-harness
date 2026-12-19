@@ -3,4 +3,3 @@
 # Format: one line per rule, "slug" = "text" (escape " as \"). Nothing else is read.
 
 [rules]
-"feedback_tests-before-refactor" = "Before refactoring a module, run its tests and show they pass; refactor only on green."

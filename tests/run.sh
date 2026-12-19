@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/run.sh — regression for the memory mechanics on throwaway copies of the repo.
-# Uses tests/fixtures/ (not the demo memory in memory/), so it keeps passing after you replace the demo.
+# Uses tests/fixtures/, not your memory/ or the example, so it keeps passing as your memory grows.
 #   bash tests/run.sh                        → one line per case and "N/N"; exit 1 if anything fails
 #   PY=/usr/bin/python3 bash tests/run.sh    → the same on another interpreter
 set -u
@@ -38,6 +38,50 @@ rec user_x.md user
 out=$(idx --check 2>&1); [ $? -eq 1 ] && echo "$out" | grep -q "MEMORY.md does not match" && ok "--check flags a stale index, and says why" || bad "--check stale: $out"
 idx >/dev/null 2>&1; echo "tampered" >> "$T/memory/hub-user.md"
 idx --check 2>&1 | grep -q "hub-user.md is out of date" && ok "--check flags a stale hub" || bad "stale hub missed"
+
+echo "== empty memory (a fresh clone)"
+fresh
+rm -f "$T"/memory/*.md
+if [ -z "$(find "$SRC/memory" -name '*_*.md' -not -name 'hub-*' 2>/dev/null)" ]; then  # the repo as shipped: test the files a clone gets
+  cp "$SRC/memory/rules.toml" "$SRC/memory/MEMORY.md" "$T/memory/"; cp "$SRC/cos/loops.md" "$T/cos/"
+  grep -q "<!-- template: not filled yet" "$SRC/identity.md" 2>/dev/null && cp "$SRC/identity.md" "$T/"  # the template a clone gets, not a missing file
+  idx --check >/dev/null 2>&1 && ok "shipped root (rules.toml, MEMORY.md, loops.md) passes --check as is" || bad "shipped root: $(idx --check 2>&1)"
+else  # your memory has records: the same case on stand-ins
+  skip "shipped root files not tested: memory/ holds your records"
+  printf '# comment\n\n[rules]\n' > "$T/memory/rules.toml"
+  printf '| slug | type | what | trigger | status | source |\n|---|---|---|---|---|---|\n' > "$T/cos/loops.md"
+fi
+out=$(idx 2>&1); code=$?
+[ $code -eq 0 ] && idx --check >/dev/null 2>&1 && ok "no records → index builds, --check clean" || bad "empty build ($code): $out"
+echo "$out" | head -1 | grep -q "records 0 · " && ok "status line with no records: no empty brackets" || bad "status line: $(echo "$out" | head -1)"
+grep -q "_None yet" "$T/memory/MEMORY.md" && grep -q "_Nothing yet" "$T/memory/MEMORY.md" && grep -q "_No records yet._" "$T/memory/MEMORY.md" \
+  && grep -q "_No sessions saved yet._" "$T/memory/MEMORY.md" && ok "every empty section says so (Rules, Index, Hubs, Recent)" || bad "empty sections: $(cat "$T/memory/MEMORY.md")"
+! ls "$T"/memory/hub-*.md >/dev/null 2>&1 && ok "no hub files without records" || bad "hub written for nothing"
+out=$(start)
+echo "$out" | grep -q "Memory is not connected" && echo "$out" | grep -q "Profile not filled" && ! echo "$out" | grep -q -E "❌|🔴|crashed" \
+  && ok "fresh clone start: only 'connect memory' and 'fill profile', no errors" || bad "fresh start: $out"
+rec project_p.md project; idx >/dev/null 2>&1
+grep -q "_Nothing yet" "$T/memory/MEMORY.md" && grep -q "\[project\](hub-project.md) 1" "$T/memory/MEMORY.md" \
+  && ok "only search-type records → Index says nothing yet, Hubs list them" || bad "search-only: $(cat "$T/memory/MEMORY.md")"
+
+echo "== example (examples/alex)"
+E=$(mktemp -d); TMPS+=("$E"); cp -R "$SRC/examples/alex/." "$E/"  # a copy: --check takes a lock file in memory/
+out=$(HARNESS_ROOT="$E" "$PY" "$SRC/scripts/memory-index.py" --check 2>&1)
+[ $? -eq 0 ] && ok "example index and hubs match its records (regenerate: HARNESS_ROOT=examples/alex python3 scripts/memory-index.py)" || bad "example stale or broken: $out"
+out=$(HARNESS_ROOT="$E" HARNESS_TODAY=2026-12-19 "$PY" "$SRC/scripts/session-start.py" 2>&1)
+! echo "$out" | grep -q -E "not parsed|expected open or closed|no trigger date" && ok "example loops all parse" || bad "example loops: $out"
+dups=$(ls "$E/memory" | sed -n 's/^episodic_\([0-9-]*\)_.*/\1/p' | sort | uniq -d)
+[ -z "$dups" ] && ok "example episodes have distinct dates (same-day order depends on file time, which a clone resets)" || bad "same-day episodes: $dups"
+missing=$("$PY" -c "import os,re,sys;b=sys.argv[1];print(' '.join(l for l in re.findall(r'\]\(([^)]+)\)',open(b+'/README.md').read()) if not os.path.exists(os.path.join(b,l))))" "$E")
+[ -z "$missing" ] && ok "example README links resolve" || bad "example README links: $missing"
+dangling=$("$PY" - "$E/memory" <<'EOF'
+import glob, os, re, sys
+b = sys.argv[1]; ps = glob.glob(b + "/**/*.md", recursive=True)
+stems = {os.path.splitext(os.path.basename(p))[0] for p in ps}
+print(" ".join(sorted({f"{os.path.relpath(p, b)}→{l}" for p in ps for l in re.findall(r"\[\[([^\]|#]+)", open(p, encoding="utf-8").read()) if l not in stems})))
+EOF
+)
+[ -z "$dangling" ] && ok "every [[link]] in the example has a record (--check does not check wiki links)" || bad "example dangling links: $dangling"
 
 echo "== schema"
 fresh

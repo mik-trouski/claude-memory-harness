@@ -9,6 +9,3 @@ At session start, open loops whose trigger has come are shown.
 
 | slug | type | what | trigger | status | source |
 |---|---|---|---|---|---|
-| billing-cutover-check | promise | Check the diff job history before cut-over: 14 clean nights in a row | 2026-12-15 | open | episodic_2026-12-01_dual-writes-live |
-| mongo-shutdown | remind | Turn off the old Mongo cluster a month after cut-over | 2027-01-20 | open | Alex 01.12 |
-| diff-job-alert | watch | Diff job alert fires on day one | 2026-12-02 | closed 2026-12-02 | 0 mismatches, alert silent as expected |

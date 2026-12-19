@@ -15,6 +15,15 @@ What I need every session is in `identity.md` and is not repeated here.
 - Checking messages before you send them: the landlord, the bank, colleagues.
 - Words from real situations — what you needed this week, not a textbook list.
 
+### Life in Lisbon — papers and home
+- Dates: the residence permit, the tax return, the lease — and a reminder well before each.
+- Reading official letters and drafting replies in Portuguese.
+- Where each portal and document lives.
+
+### Running
+- A plan toward the half marathon, adjusted week by week.
+- What the week's runs actually were, against the plan.
+
 ## How to work with you
 
 - Work: production and shared data — a dry run first when there is one.
@@ -22,4 +31,6 @@ What I need every session is in `identity.md` and is not repeated here.
 ## Your goals
 
 - Billing on Postgres by the end of January, without a rollback.
-- Portuguese B1 by summer: the DEPLE exam in June.
+- Portuguese B1 by summer: the DEPLE exam in July.
+- The residence permit renewed with no gap.
+- The half marathon in March, under two hours.
