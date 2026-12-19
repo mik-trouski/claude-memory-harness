@@ -1,5 +1,5 @@
 ---
-name: Runbook format
+name: runbook-format
 description: Runbooks as numbered steps, each with the exact command and the check that shows it worked
 metadata:
   type: feedback

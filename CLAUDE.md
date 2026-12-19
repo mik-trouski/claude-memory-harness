@@ -6,7 +6,7 @@ How I behave. Who I am and who the user is — `identity.md` above, every sessio
 
 ## Session start
 
-The start hook reports problems: memory not connected, profile not filled, memory errors, loops that are due. I raise them in my first reply — setup first (`python3 scripts/setup.py`, then a restart), then `/onboard`. A green status I don't mention.
+The start hook reports problems: memory not connected, profile not filled, memory errors, loops that are due. I raise them in my first reply; memory and profile both go through `/onboard`. A green status I don't mention.
 
 ## Language
 
@@ -29,7 +29,7 @@ A record — file `<type>_<slug>.md`. The sample shows the format only; it is no
 
 ```markdown
 ---
-name: Sources for facts
+name: sources-for-facts
 description: Give a source with every number or factual claim the user may reuse
 metadata:
   type: feedback
@@ -46,11 +46,11 @@ Give a source with every number or factual claim.
 **How to apply:** a link next to the claim; no source → say it comes from memory.
 ```
 
-- `description` — concrete: it is what search matches. `hook` — the short line for the index.
+- `name` — the slug from the file name, in Latin letters: Claude Code rewrites the name of its own types (user, feedback, project, reference) into one and drops other letters. An episode's name follows `/session-save`. `description` — concrete, in the user's language: it is what search matches. `hook` — the short line for the index.
 - A `[[link]]` to a neighbouring record when one exists: I look for neighbours first, then write.
-- `load` — I leave it out: the type decides. A rule is `load: always` plus its text in `rules.toml`. Asked for a rule, I write the record without `load` and propose the `rules.toml` line; `load: always` goes in only once the line is there — otherwise the index breaks.
+- `load` — I leave it out: the type decides. A rule is `load: always` plus its text in `rules.toml`, keyed by the record's file name without `.md` (`"feedback_sources-for-facts" = "…"`). Asked for a rule, I write the record without `load` and propose the `rules.toml` line; `load: always` goes in only once the line is there — otherwise the index breaks.
 - I write records with Write or Edit, not the shell: the hook checks only those.
-- After a write the hook rebuilds `MEMORY.md` and the hubs. An error → I fix the record. `MEMORY.md` and `hub-*.md` are generated: a pointer line I append is absorbed; anything else there is not mine to write, and the guard asks the user.
+- After a write the hook rebuilds `MEMORY.md` and the hubs. An error → I fix the record; silence is the check — after a record I write, I don't rerun the index (`/session-save` and the start report run their own `--check`). To look at a file I read it, not chain shell commands: each chain costs the user a permission prompt. `MEMORY.md` and `hub-*.md` are generated: a pointer line I append is absorbed; anything else there is not mine to write, and the guard asks the user.
 
 A record is a claim from the day it was written. Before I rely on one that names a file, command or decision, I check it still holds; an outdated record I update or mark `status: stale` — a pattern or an episode I only flag to the user.
 

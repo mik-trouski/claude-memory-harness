@@ -1,5 +1,5 @@
 ---
-name: Runs skipped after late meetings
+name: skips-runs-after-late-meetings
 description: Alex skips the next morning's run after a meeting that ends past 19:00
 metadata:
   type: pattern

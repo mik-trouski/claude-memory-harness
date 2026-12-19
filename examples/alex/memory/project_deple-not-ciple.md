@@ -1,5 +1,5 @@
 ---
-name: Portuguese exam — DEPLE, not CIPLE
+name: deple-not-ciple
 description: Alex sits the B1 exam DEPLE in the July session instead of the easier A2 exam CIPLE
 metadata:
   type: project

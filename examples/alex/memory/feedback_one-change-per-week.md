@@ -1,5 +1,5 @@
 ---
-name: One change to the training plan per week
+name: one-change-per-week
 description: When the running plan changes, change one thing per week — distance, pace or number of runs
 metadata:
   type: feedback

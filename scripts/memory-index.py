@@ -160,7 +160,7 @@ def unescape(text, where, errors):
 
 def load_rules(errors):
     """Narrow TOML subset, no tomllib (Python 3.9 has none): comments, a [rules] table and
-    one-line `"slug" = "text"` entries. Anything else is an error, never skipped.
+    one-line `"<record file name without .md>" = "text"` entries. Anything else is an error, never skipped.
     → dict, or None when the file cannot be read (then rules are not checked against records)."""
     if not os.path.exists(RULES):
         return {}
@@ -181,7 +181,7 @@ def load_rules(errors):
             continue
         m = RULE_LINE.match(line)
         if not m or table != "[rules]":
-            errors.append(f"rules.toml:{n}: not a one-line `\"slug\" = \"text\"` entry under [rules]: {s[:60]}")
+            errors.append(f"rules.toml:{n}: not a one-line `\"<record file name without .md>\" = \"text\"` entry under [rules]: {s[:60]}")
             continue
         k = m.group(1) or m.group(2)
         v = unescape(m.group(3), f"rules.toml:{n}: `{k}`", errors)
@@ -215,7 +215,10 @@ def collect():
                 continue
             ok = True
             archived = "archive" in rel.split(os.sep)[:-1]  # any archive/ folder, not only the top one
-            for req in ("name", "description", "type"):
+            # `name` is not required: Claude Code rewrites the name of its built-in types into a Latin slug and drops
+            # every other letter, so a Russian or Greek name comes back empty (measured 19.12, v2.1.353).
+            # The file name identifies the record; an empty name falls back to its slug.
+            for req in ("description", "type"):
                 if not f.get(req):
                     errors.append(f"{rel}: missing required field `{req}`")
                     ok = False
@@ -242,7 +245,7 @@ def collect():
             # latest of the three dates, by day
             when = max((str(f.get(k) or "")[:10] for k in ("modified", "updated", "created")), default="")
             recs.append({"rel": rel, "file": rel.replace(os.sep, "/"), "stem": stem,
-                         "slug": stem.split("_", 1)[-1], "name": f.get("name", ""), "type": f["type"],
+                         "slug": stem.split("_", 1)[-1], "name": f.get("name") or stem.split("_", 1)[-1], "type": f["type"],
                          "status": status, "load": load, "archived": archived, "when": when,
                          "mtime": os.path.getmtime(path),  # same-day order: latest edit first
                          "hook": f.get("hook") or f.get("description", ""), "body": body})

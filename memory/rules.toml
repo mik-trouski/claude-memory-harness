@@ -1,5 +1,6 @@
 # Rules with `load: always` — their text goes into MEMORY.md word for word, every session.
 # Only the user edits this file. memory-index.py checks it against the records both ways.
-# Format: one line per rule, "slug" = "text" (escape " as \"). Nothing else is read.
+# Format: one line per rule, "<record file name without .md>" = "text", e.g. "feedback_sources-for-facts" = "…"
+# (escape " as \"). Nothing else is read.
 
 [rules]

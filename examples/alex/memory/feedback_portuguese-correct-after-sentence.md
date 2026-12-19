@@ -1,5 +1,5 @@
 ---
-name: Correct Portuguese after the sentence
+name: portuguese-correct-after-sentence
 description: In Portuguese practice, corrections come after Alex finishes the sentence, never in the middle of it
 metadata:
   type: feedback

@@ -1,5 +1,5 @@
 ---
-name: Finanças portal
+name: financas-portal
 description: Where Alex's tax return is filed, the tax number lives and last year's return can be downloaded
 metadata:
   type: reference

@@ -1,5 +1,5 @@
 ---
-name: Residence permit renewal
+name: residence-permit-renewal
 description: Renewing Alex's residence permit before it expires on 2027-03-20 — documents, booking window, plan
 metadata:
   type: project

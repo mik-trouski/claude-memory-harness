@@ -1,5 +1,5 @@
 ---
-name: Billing service migration to Postgres
+name: billing-migration
 description: Moving the billing service from MongoDB to Postgres — dual writes first, cut-over after two clean weeks
 metadata:
   type: project

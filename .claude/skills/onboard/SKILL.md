@@ -17,7 +17,7 @@ During `/onboard` I write no memory records: answers go only into `identity.md` 
 
 Decided by facts, in this order — I don't ask the user which part they want:
 
-1. The latest start-hook report in this session (after a resume or a compaction there can be several; the newest counts) says **Memory is not connected**, **Memory points elsewhere** or **Memory location unknown** → part 1.
+1. The latest start-hook report in this session (after a resume or a compaction there can be several; the newest counts) says **Restart pending** → setup is done, only the restart is missing: part 1, step 4 only. It says **Memory is not connected**, **Memory points elsewhere** or **Memory location unknown** → part 1.
    No start-hook report at all → the hook did not run: `python3 --version` (part 1, step 1), then `python3 scripts/session-start.py`. It reports one of those three → part 1 from step 2. Otherwise → rules 2–4, and one line to the user: the start hook did not run in this session; if that happens again after a restart, the template's hooks are not running — check that `python3` works in this folder.
 2. `identity.md` is missing or contains `<!-- template: not filled yet` → part 2.
 3. `user-profile.md` is missing or contains the marker → part 2 for that file only: questions 3–5, with what `identity.md` already says as the starting point; an area that is new goes into `identity.md` too (You, and the areas in the Me line) — by Edit, shown in the same draft. Then the draft, the write, the check and the closing message as below.
@@ -32,13 +32,13 @@ The settings file alone doesn't decide while the hook has reported: right after 
 1. `python3 --version`. Missing or older than 3.9 → say what is needed (Python 3.9 or newer, from python.org or the system's package manager) and stop. I don't install it.
 2. Windows → one line: this template is tested on macOS and Linux; it may work, no promise.
 3. `python3 scripts/setup.py` → show the path it printed: that is where memory will live. It exits with an error → show its message, say what to fix in `.claude/settings.local.json`, and stop; I change that file only if the user asks.
-4. Ask the user to start a new Claude Code session in this folder — in a terminal: `/exit`, then `claude`; in the app: a new session here — and run `/onboard` again. `/clear` is not enough: the setting is read only when Claude Code starts. Stop here.
+4. Ask the user to start a new Claude Code session in this folder — in a terminal: `/exit`, then `claude`; in the app: a new session here. `/clear` is not enough: the setting is read only when Claude Code starts. The profile is not filled yet → and then run `/onboard` again; it is → nothing else is needed. Stop here.
 
 Running `setup.py` again is safe — a user who ran it by hand but did not restart just gets the same path and the same request.
 
 ## Part 2 — the interview
 
-First, read both files (Read), so I know what they hold and can write them later.
+First, read `identity.md` and `user-profile.md` — each with Read: Claude Code refuses to overwrite a file not read in this session.
 
 One question per message, in plain words, no jargon, without the numbers from the table below. An example, when it helps, is a short hint, not a list to pick from. The user may skip any. Nothing is written until the end: answers stay in the conversation.
 
@@ -53,13 +53,15 @@ One question per message, in plain words, no jargon, without the numbers from th
 | 6 | How you like answers: short or detailed? What annoys you in answers? | You |
 | 7 | A name for me and what I should be like. I propose a name and 2–3 traits that fit the answers so far; the user accepts or changes them. | Me — the assistant |
 
+An answer that already covers a later question → that question is skipped.
+
 Skipped: question 0 → the language they write in; 1 → no name ("your assistant"), no city; 7 → my proposal stands. Anything else skipped → that line or section stays empty; nothing is made up.
 
 Then draft both files in full and show them. The shape — headings exactly as in the templates:
 
 `identity.md` (the template comment line goes):
 - `# Who I am`
-- `## Me — the assistant` — "I'm <name>, <user's name>'s assistant: <the areas>." and the traits as bullets.
+- `## Me — the assistant` — one line, in the user's language: who I am and for whom ("I'm <name>, <user's name>'s assistant: <the areas>."), then the traits as bullets.
 - `## You` — bullets: name, city (time zone); `Language: <language>`; what they do; one bullet per area; how they like answers.
 
 `user-profile.md` (the template comment line goes; the line under `# About you` stays):
@@ -71,7 +73,7 @@ A section that already has text (written by hand) keeps it: the draft builds on 
 
 Show both drafts and wait. Changes → apply and show again. A yes → before writing, one line: Claude Code will ask permission to edit these two files — that is this template's guard, allow it. Then write `user-profile.md` first and `identity.md` last: the start hook goes by `identity.md`, so it stops asking for `/onboard` only once both are in. A write refused → stop writing: `user-profile.md` refused → `identity.md` is not written either. Say which files are not in yet; on "retry" write them from the same drafts, in the same order.
 
-Check: `[ -f identity.md ] && [ -f user-profile.md ] && ! grep -q "template: not filled" identity.md user-profile.md` → exit 0.
+Check by reading both files back (Read): both exist, neither still has `<!-- template: not filled yet`. Not with a chain of shell commands — each chain costs the user a permission prompt; `git remote -v` runs on its own, and whether `examples/` exists I see with Glob `examples/*` (Glob finds files, not folders).
 
 Then one message:
 

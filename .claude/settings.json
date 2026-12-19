@@ -11,7 +11,9 @@
       "Bash(git commit:*)",
       "Bash(git push:*)",
       "Bash(git reset:*)",
-      "Bash(git clean:*)"
+      "Bash(git clean:*)",
+      "Edit(**/scripts/memory-index.py)",
+      "Edit(**/scripts/session-start.py)"
     ]
   },
   "hooks": {

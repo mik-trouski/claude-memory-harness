@@ -1,5 +1,5 @@
 ---
-name: DEPLE — writing is the weakest part
+name: deple-writing-weakest
 description: On the DEPLE mock exam Alex scored highest in reading and lowest in writing, so practice leans to writing
 metadata:
   type: user

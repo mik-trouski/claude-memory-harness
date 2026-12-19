@@ -1,5 +1,5 @@
 ---
-name: Diff job on the old cron host
+name: diff-job-cron-host
 description: The nightly diff job used to run from the team's old cron host at 02:00, with its logs on that host
 metadata:
   type: reference

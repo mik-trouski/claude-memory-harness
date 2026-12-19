@@ -1,5 +1,5 @@
 ---
-name: Tests before refactoring
+name: tests-before-refactor
 description: Before refactoring a module, run its tests and show they pass; refactor only on green
 metadata:
   type: feedback

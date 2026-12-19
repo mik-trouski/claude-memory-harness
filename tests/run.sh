@@ -116,6 +116,12 @@ fresh
 rec user_link.md user d "" "see [missing](nowhere.md)"
 idx 2>&1 | grep -q "❌ user_link.md: broken link → nowhere.md" && ok "broken link → error naming the file" || bad "broken link: $(idx 2>&1)"
 rm "$T/memory/user_link.md"
+printf -- '---\nname: ""\ndescription: d\nmetadata:\n  type: user\n---\nbody\n' > "$T/memory/user_ru.md"  # what Claude Code leaves of a Russian name
+printf -- '---\ndescription: d\nmetadata:\n  type: user\n---\nbody\n' > "$T/memory/user_noname.md"
+idx >/dev/null 2>&1; out=$(idx --check 2>&1)
+[ $? -eq 0 ] && ! echo "$out" | grep -q "❌" && grep -q "user_ru.md" "$T/memory/hub-user.md" && grep -q "user_noname.md" "$T/memory/hub-user.md" \
+  && ok "empty or missing name → no error, indexed by file name (Claude Code empties non-Latin names)" || bad "empty name: $out"
+rm "$T/memory/user_ru.md" "$T/memory/user_noname.md"
 mkdir -p "$T/memory/archive" "$T/memory/team/archive"
 rec archive/user_old.md user d "  status: archived\n" "see [gone](gone.md)"
 rec team/archive/user_old2.md user d "  status: archived\n" "see [gone](gone.md)"
@@ -386,6 +392,13 @@ printf '{"permissions":{"allow":["Bash(ls)"]}}' > "$T/.claude/settings.local.jso
 "$PY" "$T/scripts/setup.py" >/dev/null
 "$PY" -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['autoMemoryDirectory']==sys.argv[2] and d['permissions']" \
   "$T/.claude/settings.local.json" "$T/memory" 2>/dev/null && ok "absolute memory path written, other keys kept" || bad "setup.py: $(cat "$T/.claude/settings.local.json")"
+"$PY" "$T/scripts/setup.py" >/dev/null
+"$PY" -c "import json,sys;a=json.load(open(sys.argv[1]))['permissions']['allow'];assert a.count('Bash(python3 scripts/memory-index.py:*)')==1 and a.count('Bash(python3 scripts/session-start.py:*)')==1 and 'Bash(ls)' in a" \
+  "$T/.claude/settings.local.json" 2>/dev/null && ok "setup allows the template's two scripts, once, keeping the user's rules" || bad "setup allow: $(cat "$T/.claude/settings.local.json")"
+printf '{"permissions":[]}' > "$T/.claude/settings.local.json"
+out=$("$PY" "$T/scripts/setup.py" 2>&1); [ $? -eq 0 ] && echo "$out" | grep -q "not a list" \
+  && "$PY" -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['permissions']==[] and d['autoMemoryDirectory']" "$T/.claude/settings.local.json" 2>/dev/null \
+  && ok "permissions of another shape → kept as is, said so, path still written" || bad "setup on permissions []: $out"
 echo '[]' > "$T/.claude/settings.local.json"
 out=$("$PY" "$T/scripts/setup.py" 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "not a JSON object" && [ "$(cat "$T/.claude/settings.local.json")" = "[]" ] \
   && ok "settings.local.json not an object → refuses, file untouched" || bad "setup on []: $out"
@@ -396,10 +409,10 @@ start | grep -q "Memory is not connected" && ok "setup never run → warning" ||
 "$PY" "$T/scripts/setup.py" >/dev/null
 ! start | grep -q "⚠️ Memory" && ok "after setup → no warning" || bad "warning after setup: $(start | head -5)"
 OLD=$T; fresh; cp "$OLD/.claude/settings.local.json" "$T/.claude/"
-out=$(start); echo "$out" | grep -q "Memory points elsewhere" && echo "$out" | grep -q "scripts/setup.py" \
+out=$(start); echo "$out" | grep -q "Memory points elsewhere" && echo "$out" | grep -q "/onboard" \
   && ok "folder moved (path points to old copy) → warning with the fix" || bad "moved folder: $out"
 hookjson() { HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=9999999999 "$PY" "$T/scripts/session-start.py" --hook </dev/null; }
-hookjson | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert 'setup.py' in d['systemMessage'] and 'Session start' in d['hookSpecificOutput']['additionalContext']" 2>/dev/null \
+hookjson | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert '/onboard' in d['systemMessage'] and 'Session start' in d['hookSpecificOutput']['additionalContext']" 2>/dev/null \
   && ok "--hook: warning goes to the user (systemMessage), full text to the model" || bad "--hook json: $(hookjson)"
 "$PY" "$T/scripts/setup.py" >/dev/null
 hookjson | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert 'Profile not filled' in d['systemMessage']" 2>/dev/null \
@@ -421,22 +434,25 @@ js() { "$PY" -c "import json,sys;d=json.load(sys.stdin);c=d['hookSpecificOutput'
 "$PY" "$T/scripts/setup.py" >/dev/null
 [ -f "$M" ] && ok "setup.py changed the path → restart mark" || bad "no restart mark after setup"
 MT=$("$PY" -c "import os,sys;print(int(os.path.getmtime(sys.argv[1])))" "$M")
-hs $((MT-60)) | js "assert 'not connected yet' in c and '/clear is not enough' in m and 'setup.py' not in m" \
-  && ok "Claude Code started before the mark (/clear, compaction) → 'not connected yet', a new session asked" || bad "pending: $(hs $((MT-60)))"
-hs $((MT+5)) | js "assert 'Session start' in c and 'not connected' not in c" \
+hs $((MT-60)) | js "assert 'Restart pending' in c and 'Memory is not connected' not in c and '/clear is not enough' in m and 'then run /onboard' in m and 'setup.py' not in m" \
+  && ok "Claude Code started before the mark (/clear, compaction) → 'Restart pending', a new session, then /onboard (profile empty)" || bad "pending: $(hs $((MT-60)))"
+printf '# Who I am\n\n## Me — the assistant\nJuno.\n' > "$T/identity.md"
+hs $((MT-60)) | js "assert 'Restart pending' in c and '/onboard' not in m" && ok "Restart pending, profile filled → a new session only, no /onboard" || bad "pending filled: $(hs $((MT-60)))"
+rm "$T/identity.md"
+hs $((MT+5)) | js "assert 'Session start' in c and 'Restart pending' not in c" \
   && ok "started after the mark (a restart, a --resume, another session) → clean" || bad "after restart warned: $(hs $((MT+5)))"
 out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=$((MT-60)) "$PY" "$T/scripts/session-start.py")
-echo "$out" | grep -q "Session start" && ! echo "$out" | grep -q "not connected" && ok "outside a hook the mark is ignored" || bad "plain run: $out"
+echo "$out" | grep -q "Session start" && ! echo "$out" | grep -q "Restart pending" && ok "outside a hook the mark is ignored" || bad "plain run: $out"
 HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook </dev/null | js "assert 'Session start' in c" \
   && ok "the real process lookup (ps) → valid start, whatever it finds" || bad "ps path broke the hook"
 touch -t 202001010000 "$M"; out=$("$PY" "$T/scripts/setup.py" 2>&1); rc=$?
 [ $rc -eq 0 ] && echo "$out" | grep -q autoMemoryDirectory && [ "$("$PY" -c "import os,sys;print(int(os.path.getmtime(sys.argv[1])))" "$M")" -lt 1600000000 ] && ok "setup.py again, path unchanged → mark untouched" || bad "mark touched on an unchanged path"
-rm "$M"; hs 0 | js "assert 'not connected' not in c" && ok "no mark → clean" || bad "warned without a mark"
+rm "$M"; hs 0 | js "assert 'Restart pending' not in c" && ok "no mark → clean" || bad "warned without a mark"
 if ps -o lstart= -p $$ >/dev/null 2>&1; then
 ln -s "$(command -v bash)" "$T/claude"  # a stand-in Claude Code, found by its path through ps (a copied system binary will not run on macOS)
-"$T/claude" -c "sleep 2; touch '$M'; HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'not connected yet' in c" \
+"$T/claude" -c "sleep 2; touch '$M'; HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'Restart pending' in c" \
   && ok "the real lookup: ps finds the claude parent, mark newer → warning" || bad "ps lookup did not find the stand-in claude"
-"$T/claude" -c "HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'not connected' not in c" \
+"$T/claude" -c "HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'Restart pending' not in c" \
   && ok "the real lookup: claude started after the mark → clean" || bad "ps lookup: a later claude warned"
 else skip "ps without lstart (busybox?) — real lookup not tested; the hook stays silent there"; fi
 
@@ -454,8 +470,8 @@ echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert '## Memory
   && ok "identity.md not in UTF-8 → start still complete (JSON, memory health)" || bad "non-utf8 identity: $out"
 rm "$T/identity.md"
 out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=9999999999 "$PY" "$T/scripts/session-start.py" --hook </dev/null)
-echo "$out" | "$PY" -c "import json,sys;m=json.load(sys.stdin)['systemMessage'];assert 'setup.py' in m and '/onboard' in m and m.index('setup.py')<m.index('/onboard')" 2>/dev/null \
-  && ok "--hook: memory not connected and profile empty → both, setup first" || bad "systemMessage priority: $out"
+echo "$out" | "$PY" -c "import json,sys;m=json.load(sys.stdin)['systemMessage'];assert 'Memory is not connected' in m and 'profile not filled' in m and m.count('/onboard')==1 and 'setup.py' not in m" 2>/dev/null \
+  && ok "--hook: memory not connected and profile empty → one line, one command: /onboard" || bad "systemMessage priority: $out"
 
 echo "== hint to the model after a write"
 fresh
@@ -691,7 +707,8 @@ echo "== settings"
 "$PY" - "$SRC/.claude/settings.json" <<'PY' && ok "settings: ask rules and both guards are wired" || bad "settings changed: ask rules or guards missing"
 import json,sys
 s=json.load(open(sys.argv[1])); ask=set(s["permissions"]["ask"])
-need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/memory/rules.toml)","Edit(/.claude/**)","Edit(/scripts/**)"}
+need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/memory/rules.toml)","Edit(/.claude/**)","Edit(/scripts/**)",
+      "Edit(**/scripts/memory-index.py)","Edit(**/scripts/session-start.py)"}  # allowed to run by setup.py: a look-alike elsewhere must not be written silently
 assert "Bash(rm:*)" not in ask, "rm is judged by guard-bash (paths), a prefix rule would ask for every rm"
 assert need <= ask, need-ask
 cmds=" ".join(h["command"] for g in s["hooks"]["PreToolUse"] for h in g["hooks"])

@@ -73,14 +73,14 @@ def restart_pending():
         return []
     if started is None or mark < started + 1:  # lstart has whole seconds: within that second, give the benefit of the doubt
         return []
-    return ["## ⚠️ Memory is not connected yet", "- setup.py set the path after this Claude Code process started: memories still go to ~/.claude/projects/… until a restart.",
+    return ["## ⚠️ Restart pending", "- setup.py set the memory path after this Claude Code process started: memories still go to ~/.claude/projects/… until a restart.",
             "- Tell the user before anything else: start a new Claude Code session in this folder (in a terminal: /exit, then claude); /clear is not enough."]
 
 
 def memory_location():
     """→ warning lines when autoMemoryDirectory is missing or points elsewhere; [] when it is right."""
     want = os.path.realpath(os.path.join(ROOT, "memory"))
-    fix = "Tell the user before anything else: memories will not reach this repo until they run `python3 scripts/setup.py` and restart Claude Code."
+    fix = "Tell the user before anything else: memories will not reach this repo until it is connected — `/onboard` does that (setup.py, then a restart)."
     try:
         d = json.load(open(os.path.join(ROOT, ".claude", "settings.local.json"), encoding="utf-8"))
         if not isinstance(d, dict):
@@ -184,12 +184,13 @@ def main():
     # (systemMessage): a live run showed the model may answer the question and never mention it.
     res = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
     notes = []  # both, setup first: onboarding needs connected memory
-    if pending:
-        notes.append("⚠️ Memory is not connected yet — start a new Claude Code session in this folder (/clear is not enough).")
-    elif where:
-        notes.append("⚠️ " + where[0].lstrip("# ⚠️") + " — run: python3 scripts/setup.py, then restart Claude Code.")
-    if profile:
-        notes.append("⚠️ Profile not filled — run /onboard" + (" after that." if where else "."))
+    if pending:  # setup is done, only the restart is missing
+        notes.append("⚠️ Restart pending: memory connects only in a new Claude Code session in this folder (/clear is not enough)"
+                     + (", then run /onboard." if profile else "."))
+    elif where:  # /onboard connects memory first, then fills the profile: one command for the user
+        notes.append("⚠️ " + where[0].lstrip("# ⚠️") + (", profile not filled" if profile else "") + " — run /onboard.")
+    elif profile:
+        notes.append("⚠️ Profile not filled — run /onboard.")
     if notes:
         res["systemMessage"] = " ".join(notes)
     print(json.dumps(res, ensure_ascii=False))

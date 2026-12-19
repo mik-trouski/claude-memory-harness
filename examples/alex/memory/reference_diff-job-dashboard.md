@@ -1,5 +1,5 @@
 ---
-name: Diff job dashboard
+name: diff-job-dashboard
 description: Where the nightly Mongo-versus-Postgres diff job reports its results, and what a clean night looks like
 metadata:
   type: reference

@@ -1,5 +1,5 @@
 ---
-name: Gender errors on -agem nouns
+name: gender-errors-agem
 description: Alex keeps giving masculine articles to Portuguese nouns ending in -agem, which are almost all feminine
 metadata:
   type: pattern
