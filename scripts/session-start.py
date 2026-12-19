@@ -4,6 +4,7 @@
 Prints, and Claude Code adds to the session context:
   0. a warning first, if auto-memory does not point at this repo's memory/ (setup.py never run,
      or the folder was moved) — otherwise memories silently go to ~/.claude/projects/…;
+     or setup.py ran after this Claude Code process started (cleared or compacted, not restarted);
      and if identity.md is still the empty template (onboarding not done);
   1. memory health — rebuilds the index (picks up writes the reindex hook never saw: Bash, pointers
      appended to MEMORY.md) and shows its status line, problems and warnings;
@@ -14,7 +15,7 @@ Prints nothing about loops when none are due. Never fails the session: any error
   python3 scripts/session-start.py --hook     JSON, as the SessionStart hook runs it
   HARNESS_TODAY=2030-01-01 python3 ...        pretend it is another day (for tests)
 """
-import datetime as dt, json, os, re, subprocess, sys
+import datetime as dt, json, os, re, subprocess, sys, time
 
 ROOT = os.environ.get("HARNESS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOOPS = os.path.join(ROOT, "cos", "loops.md")
@@ -25,6 +26,55 @@ except ValueError:
 STATUS = re.compile(r"open|closed(?: (\d{4}-\d{2}-\d{2}))?")
 SHOW_MAX = 7  # due loops
 PROBLEMS_MAX = 6  # memory-index problem lines
+PENDING = os.path.join(ROOT, ".claude", ".restart-pending")  # setup.py touches it when it changes the memory path
+
+
+RUNTIMES = {"node", "bun"}  # args are checked only for these: a shell or wrapper between Claude Code and the hook
+# carries the hook command in its args, and the repo path may contain "claude"
+
+
+def ps(pid, field):
+    """→ one field of `ps` for a process, as text. LC_ALL=C: lstart in English, whatever the locale."""
+    return subprocess.run(["ps", "-o", field + "=", "-p", str(pid)], capture_output=True, text=True, timeout=3,
+                          env={**os.environ, "LC_ALL": "C"}).stdout.strip()
+
+
+def claude_started():
+    """→ when the Claude Code process running this hook started (epoch seconds, whole), or None if not found.
+    Measured 19.12: the hook's parent chain holds the `claude` process — a fresh start and a --resume alike.
+    Its executable path names claude (the native binary, the desktop app's copy); an npm install runs as `node`
+    with claude in its arguments."""
+    if os.environ.get("HARNESS_CLAUDE_STARTED"):  # tests
+        return float(os.environ["HARNESS_CLAUDE_STARTED"])
+    pid = os.getppid()
+    for _ in range(6):
+        comm = ps(pid, "comm")  # a full path on macOS, may hold spaces
+        if not comm:
+            return None
+        name = os.path.basename(comm)
+        if "claude" in comm.lower() or (name in RUNTIMES and "claude" in ps(pid, "args").lower()):
+            return time.mktime(time.strptime(ps(pid, "lstart"), "%a %b %d %H:%M:%S %Y"))
+        pid = int(ps(pid, "ppid") or 0)
+        if pid <= 1:
+            return None
+    return None
+
+
+def restart_pending():
+    """→ warning lines when setup.py changed the memory path after this Claude Code process started.
+    Claude Code reads the setting only when it starts, so such a process — after /clear or a compaction too — still
+    writes memory to the old place, though the settings file is already right (memory_location() sees no problem).
+    Compared by time, not cleared on start: a --resume is a new process, and two sessions may run at once.
+    Process not found (no `ps`, another launcher) → no warning, as before the mark."""
+    try:
+        mark = os.path.getmtime(PENDING)
+        started = claude_started()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []
+    if started is None or mark < started + 1:  # lstart has whole seconds: within that second, give the benefit of the doubt
+        return []
+    return ["## ⚠️ Memory is not connected yet", "- setup.py set the path after this Claude Code process started: memories still go to ~/.claude/projects/… until a restart.",
+            "- Tell the user before anything else: start a new Claude Code session in this folder (in a terminal: /exit, then claude); /clear is not enough."]
 
 
 def memory_location():
@@ -112,7 +162,9 @@ def due_loops():
 
 
 def main():
-    where, profile = memory_location(), profile_state()
+    location = memory_location()
+    pending = [] if location or "--hook" not in sys.argv else restart_pending()  # a plain run is not the session
+    where, profile = location or pending, profile_state()
     out = [f"# Session start · {TODAY.isoformat()}", ""] + (where + [""] if where else []) + (profile + [""] if profile else []) \
         + ["## Memory"] + memory_health()
     got = due_loops()
@@ -132,7 +184,9 @@ def main():
     # (systemMessage): a live run showed the model may answer the question and never mention it.
     res = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
     notes = []  # both, setup first: onboarding needs connected memory
-    if where:
+    if pending:
+        notes.append("⚠️ Memory is not connected yet — start a new Claude Code session in this folder (/clear is not enough).")
+    elif where:
         notes.append("⚠️ " + where[0].lstrip("# ⚠️") + " — run: python3 scripts/setup.py, then restart Claude Code.")
     if profile:
         notes.append("⚠️ Profile not filled — run /onboard" + (" after that." if where else "."))

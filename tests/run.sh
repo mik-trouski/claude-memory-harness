@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tests/run.sh — regression for the memory mechanics on throwaway copies of the repo.
-# Uses tests/fixtures/, not your memory/, so it keeps passing as your memory grows; examples/alex is checked as shipped.
+# Uses tests/fixtures/, not your memory/, so it keeps passing as your memory grows; examples/alex is checked as shipped, while it is there.
 #   bash tests/run.sh                        → one line per case and "N/N"; exit 1 if anything fails
 #   PY=/usr/bin/python3 bash tests/run.sh    → the same on another interpreter
 set -u
@@ -65,6 +65,7 @@ grep -q "_Nothing yet" "$T/memory/MEMORY.md" && grep -q "\[project\](hub-project
   && ok "only search-type records → Index says nothing yet, Hubs list them" || bad "search-only: $(cat "$T/memory/MEMORY.md")"
 
 echo "== example (examples/alex)"
+if [ -d "$SRC/examples/alex" ]; then  # /onboard offers to delete the example
 E=$(mktemp -d); TMPS+=("$E"); cp -R "$SRC/examples/alex/." "$E/"  # a copy: --check takes a lock file in memory/
 out=$(HARNESS_ROOT="$E" "$PY" "$SRC/scripts/memory-index.py" --check 2>&1)
 [ $? -eq 0 ] && ok "example index and hubs match its records (regenerate: HARNESS_ROOT=examples/alex python3 scripts/memory-index.py)" || bad "example stale or broken: $out"
@@ -106,6 +107,9 @@ print("; ".join(bad))
 EOF
 )
 rc=$?; [ $rc -eq 0 ] && [ -z "$evid" ] && ok "example patterns: 3+ evidence lines, each linked to that day's episode; count, hook and date agree; episodes carry distinct originSessionId" || bad "example evidence: $evid"
+
+else skip "examples/alex removed — example checks skipped"
+fi
 
 echo "== schema"
 fresh
@@ -394,7 +398,7 @@ start | grep -q "Memory is not connected" && ok "setup never run → warning" ||
 OLD=$T; fresh; cp "$OLD/.claude/settings.local.json" "$T/.claude/"
 out=$(start); echo "$out" | grep -q "Memory points elsewhere" && echo "$out" | grep -q "scripts/setup.py" \
   && ok "folder moved (path points to old copy) → warning with the fix" || bad "moved folder: $out"
-hookjson() { HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook; }
+hookjson() { HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=9999999999 "$PY" "$T/scripts/session-start.py" --hook </dev/null; }
 hookjson | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert 'setup.py' in d['systemMessage'] and 'Session start' in d['hookSpecificOutput']['additionalContext']" 2>/dev/null \
   && ok "--hook: warning goes to the user (systemMessage), full text to the model" || bad "--hook json: $(hookjson)"
 "$PY" "$T/scripts/setup.py" >/dev/null
@@ -409,6 +413,33 @@ echo '[]' > "$T/.claude/settings.local.json"
 out=$(start); [ $? -eq 0 ] && echo "$out" | grep -q "not a JSON object" && echo "$out" | grep -q "## Memory" \
   && ok "settings.local.json not an object → warning, rest of the start intact" || bad "start on []: $out"
 
+echo "== restart pending (setup.py changed the path after Claude Code started)"
+fresh
+M="$T/.claude/.restart-pending"
+hs() { HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED="$1" "$PY" "$T/scripts/session-start.py" --hook </dev/null; }
+js() { "$PY" -c "import json,sys;d=json.load(sys.stdin);c=d['hookSpecificOutput']['additionalContext'];m=d.get('systemMessage','');$1" 2>/dev/null; }
+"$PY" "$T/scripts/setup.py" >/dev/null
+[ -f "$M" ] && ok "setup.py changed the path → restart mark" || bad "no restart mark after setup"
+MT=$("$PY" -c "import os,sys;print(int(os.path.getmtime(sys.argv[1])))" "$M")
+hs $((MT-60)) | js "assert 'not connected yet' in c and '/clear is not enough' in m and 'setup.py' not in m" \
+  && ok "Claude Code started before the mark (/clear, compaction) → 'not connected yet', a new session asked" || bad "pending: $(hs $((MT-60)))"
+hs $((MT+5)) | js "assert 'Session start' in c and 'not connected' not in c" \
+  && ok "started after the mark (a restart, a --resume, another session) → clean" || bad "after restart warned: $(hs $((MT+5)))"
+out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=$((MT-60)) "$PY" "$T/scripts/session-start.py")
+echo "$out" | grep -q "Session start" && ! echo "$out" | grep -q "not connected" && ok "outside a hook the mark is ignored" || bad "plain run: $out"
+HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook </dev/null | js "assert 'Session start' in c" \
+  && ok "the real process lookup (ps) → valid start, whatever it finds" || bad "ps path broke the hook"
+touch -t 202001010000 "$M"; out=$("$PY" "$T/scripts/setup.py" 2>&1); rc=$?
+[ $rc -eq 0 ] && echo "$out" | grep -q autoMemoryDirectory && [ "$("$PY" -c "import os,sys;print(int(os.path.getmtime(sys.argv[1])))" "$M")" -lt 1600000000 ] && ok "setup.py again, path unchanged → mark untouched" || bad "mark touched on an unchanged path"
+rm "$M"; hs 0 | js "assert 'not connected' not in c" && ok "no mark → clean" || bad "warned without a mark"
+if ps -o lstart= -p $$ >/dev/null 2>&1; then
+ln -s "$(command -v bash)" "$T/claude"  # a stand-in Claude Code, found by its path through ps (a copied system binary will not run on macOS)
+"$T/claude" -c "sleep 2; touch '$M'; HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'not connected yet' in c" \
+  && ok "the real lookup: ps finds the claude parent, mark newer → warning" || bad "ps lookup did not find the stand-in claude"
+"$T/claude" -c "HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'not connected' not in c" \
+  && ok "the real lookup: claude started after the mark → clean" || bad "ps lookup: a later claude warned"
+else skip "ps without lstart (busybox?) — real lookup not tested; the hook stays silent there"; fi
+
 echo "== profile at session start"
 fresh
 start | grep -q "## ⚠️ Profile not filled" && ok "no identity.md → 'profile not filled'" || bad "missing identity: $(start | head -8)"
@@ -418,11 +449,11 @@ printf '# Who I am\n\n## Me — the assistant\nJuno.\n' > "$T/identity.md"
 ! start | grep -q "Profile not filled" && ok "filled identity.md (sections optional) → no warning" || bad "filled identity warned"
 
 printf '\xcf\xf0\xe8\xe2\xe5\xf2\n' > "$T/identity.md"  # cp1251, not UTF-8
-out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook)
+out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=9999999999 "$PY" "$T/scripts/session-start.py" --hook </dev/null)
 echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert '## Memory' in d['hookSpecificOutput']['additionalContext']" 2>/dev/null \
   && ok "identity.md not in UTF-8 → start still complete (JSON, memory health)" || bad "non-utf8 identity: $out"
 rm "$T/identity.md"
-out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook)
+out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=9999999999 "$PY" "$T/scripts/session-start.py" --hook </dev/null)
 echo "$out" | "$PY" -c "import json,sys;m=json.load(sys.stdin)['systemMessage'];assert 'setup.py' in m and '/onboard' in m and m.index('setup.py')<m.index('/onboard')" 2>/dev/null \
   && ok "--hook: memory not connected and profile empty → both, setup first" || bad "systemMessage priority: $out"
 
