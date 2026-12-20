@@ -4,7 +4,6 @@ description: In Portuguese practice, corrections come after Alex finishes the se
 metadata:
   type: feedback
   status: active
-  load: always
   hook: "correct after the sentence, not mid-sentence"
   created: 2026-11-22
   updated: 2026-12-15

@@ -30,7 +30,7 @@ subst() { "$PY" -c "import sys;p=sys.argv[1];s=open(p).read();open(p,'w').write(
 echo "== index"
 fresh
 idx --check >/dev/null 2>&1 && ok "fixture memory builds and --check is clean" || bad "build: $(idx 2>&1)"
-grep -q "tests-before-refactor.*refactor only on green" "$T/memory/MEMORY.md" && ok "rule text from rules.toml is in MEMORY.md" || bad "rule text missing"
+! grep -q "^## Rules" "$T/memory/MEMORY.md" && grep -q "tests-before-refactor" "$T/memory/MEMORY.md" && ok "no Rules section (rules live in CLAUDE.md); a former rule record is an ordinary index line" || bad "rules section: $(cat "$T/memory/MEMORY.md")"
 grep -q "billing-migration" "$T/memory/MEMORY.md" && ok "load: index record has an index line" || bad "index line missing"
 ! grep -q "^\*\*episodic" "$T/memory/MEMORY.md" && grep -q "dual-writes-live" "$T/memory/hub-episodic.md" \
   && ok "episodic stays out of the index, is in its hub" || bad "episodic placement"
@@ -43,19 +43,18 @@ echo "== empty memory (a fresh clone)"
 fresh
 rm -f "$T"/memory/*.md
 if [ -z "$(find "$SRC/memory" -name '*_*.md' -not -name 'hub-*' 2>/dev/null)" ]; then  # the repo as shipped: test the files a clone gets
-  cp "$SRC/memory/rules.toml" "$SRC/memory/MEMORY.md" "$T/memory/"; cp "$SRC/cos/loops.md" "$T/cos/"
+  cp "$SRC/memory/MEMORY.md" "$T/memory/"; cp "$SRC/cos/loops.md" "$T/cos/"
   grep -q "<!-- template: not filled yet" "$SRC/identity.md" 2>/dev/null && cp "$SRC/identity.md" "$T/"  # the template a clone gets, not a missing file
-  idx --check >/dev/null 2>&1 && ok "shipped root (rules.toml, MEMORY.md, loops.md) passes --check as is" || bad "shipped root: $(idx --check 2>&1)"
+  idx --check >/dev/null 2>&1 && ok "shipped root (MEMORY.md, loops.md) passes --check as is" || bad "shipped root: $(idx --check 2>&1)"
 else  # your memory has records: the same case on stand-ins
   skip "shipped root files not tested: memory/ holds your records"
-  printf '# comment\n\n[rules]\n' > "$T/memory/rules.toml"
   printf '| slug | type | what | trigger | status | source |\n|---|---|---|---|---|---|\n' > "$T/cos/loops.md"
 fi
 out=$(idx 2>&1); code=$?
 [ $code -eq 0 ] && idx --check >/dev/null 2>&1 && ok "no records → index builds, --check clean" || bad "empty build ($code): $out"
 echo "$out" | head -1 | grep -q "records 0 · " && ok "status line with no records: no empty brackets" || bad "status line: $(echo "$out" | head -1)"
-grep -q "_None yet" "$T/memory/MEMORY.md" && grep -q "_Nothing yet" "$T/memory/MEMORY.md" && grep -q "_No records yet._" "$T/memory/MEMORY.md" \
-  && grep -q "_No sessions saved yet._" "$T/memory/MEMORY.md" && ok "every empty section says so (Rules, Index, Hubs, Recent)" || bad "empty sections: $(cat "$T/memory/MEMORY.md")"
+grep -q "_Nothing yet" "$T/memory/MEMORY.md" && grep -q "_No records yet._" "$T/memory/MEMORY.md" \
+  && grep -q "_No sessions saved yet._" "$T/memory/MEMORY.md" && ok "every empty section says so (Index, Hubs, Recent)" || bad "empty sections: $(cat "$T/memory/MEMORY.md")"
 ! ls "$T"/memory/hub-*.md >/dev/null 2>&1 && ok "no hub files without records" || bad "hub written for nothing"
 out=$(start)
 echo "$out" | grep -q "Memory is not connected" && echo "$out" | grep -q "Profile not filled" && ! echo "$out" | grep -q -E "❌|🔴|crashed" \
@@ -66,6 +65,8 @@ grep -q "_Nothing yet" "$T/memory/MEMORY.md" && grep -q "\[project\](hub-project
 
 echo "== example (examples/alex)"
 if [ -d "$SRC/examples/alex" ]; then  # /onboard offers to delete the example
+[ ! -e "$SRC/examples/alex/CLAUDE.md" ] && [ ! -e "$SRC/examples/alex/.claude" ] \
+  && ok "the example has no CLAUDE.md or .claude/ (Claude Code would load Alex's rules into your session)" || bad "examples/alex has CLAUDE.md or .claude/"
 E=$(mktemp -d); TMPS+=("$E"); cp -R "$SRC/examples/alex/." "$E/"  # a copy: --check takes a lock file in memory/
 out=$(HARNESS_ROOT="$E" "$PY" "$SRC/scripts/memory-index.py" --check 2>&1)
 [ $? -eq 0 ] && ok "example index and hubs match its records (regenerate: HARNESS_ROOT=examples/alex python3 scripts/memory-index.py)" || bad "example stale or broken: $out"
@@ -179,57 +180,13 @@ out=$(idx 2>&1); [ $? -eq 0 ] && [ -f "$T/memory/hub-and-spoke.md" ] && grep -q 
 rm "$T/memory/episodic_"*.md; idx >/dev/null 2>&1
 [ ! -f "$T/memory/hub-episodic.md" ] && ok "hub of a type with no records left is removed" || bad "stale hub kept"
 
-echo "== rules both ways"
+echo "== load: always is not used (rules live in CLAUDE.md)"
 fresh
-subst "$T/memory/feedback_tests-before-refactor.md" "load: always" "load: index"
-idx 2>&1 | grep -q "no record with load: always" && ok "rule text without a load: always record is an error" || bad "orphan rule: $(idx 2>&1)"
-fresh
-printf '[rules]\n' > "$T/memory/rules.toml"
-idx 2>&1 | grep -q "rules.toml has no text" && ok "load: always without rule text is an error" || bad "missing rule: $(idx 2>&1)"
-
-echo "== rules.toml parser (no tomllib)"
-fresh
-printf '# c\n[rules]\n"feedback_tests-before-refactor" = "Say \\"green\\" first # not a comment"  # comment\n' > "$T/memory/rules.toml"
-out=$(idx 2>&1); echo "$out" | grep -q "🟢" && grep -q 'Say "green" first # not a comment' "$T/memory/MEMORY.md" \
-  && ok "escaped quote and # inside text survive, trailing comment dropped" || bad "parser: $out"
-printf '[rules]\n"feedback_tests-before-refactor" = """multi\nline"""\n' > "$T/memory/rules.toml"
-idx 2>&1 | grep -q 'rules.toml:2: not a one-line' && ok "multi-line string → error with line number, not skipped" || bad "multiline: $(idx 2>&1)"
-printf '[rules]\n"feedback_tests-before-refactor" = "a"\n"feedback_tests-before-refactor" = "b"\n[other]\n' > "$T/memory/rules.toml"
-out=$(idx 2>&1); echo "$out" | grep -q "defined twice" && echo "$out" | grep -q "only the \[rules\] table" \
-  && ok "duplicate key and foreign table → errors" || bad "dup/table: $out"
-
-printf '[rules]\n"feedback_tests-before-refactor" = "a\\qb caf\\u00e9"\n' > "$T/memory/rules.toml"
-out=$(idx 2>&1); echo "$out" | grep -q 'rules.toml:2: `feedback_tests-before-refactor` — unknown escape \\q' && ok "unknown escape → error with line number" || bad "escape: $out"
-printf '[rules]\n"feedback_tests-before-refactor" = "caf\\u00e9"\n' > "$T/memory/rules.toml"
-idx >/dev/null 2>&1; grep -q "café" "$T/memory/MEMORY.md" && ok "\\uXXXX is decoded" || bad "unicode escape: $(grep tests-before "$T/memory/MEMORY.md")"
-printf '[rules]\n"feedback_tests-before-refactor" = "a\\ud800b"\n' > "$T/memory/rules.toml"
-out=$(idx 2>&1); [ $? -eq 1 ] && echo "$out" | grep -q 'not a printable character' && ok "lone surrogate in a rule → error, not a crash" || bad "surrogate: $out"
-printf '[rules]\n"feedback_tests-before-refactor" = "a\xe2\x80\xa8b"\n' > "$T/memory/rules.toml"
-out=$(idx 2>&1); echo "$out" | grep -q "rules.toml:2: .* contains U+2028" && ! echo "$out" | grep -q "not a one-line" \
-  && ok "U+2028 inside a rule: one error on the right line, not a split line" || bad "u2028: $out"
-long=$(printf 'x%.0s' $(seq 1 601))
-printf '[rules]\n"feedback_tests-before-refactor" = "%s"\n' "$long" > "$T/memory/rules.toml"
-idx 2>&1 | grep -q "601 characters, over 600" && ok "rule over 600 characters → error" || bad "rule length: $(idx 2>&1 | head -3)"
-printf '[rules]\n"feedback_tests-before-refactor" = "%s"\n' "${long:1}" > "$T/memory/rules.toml"
-idx 2>&1 | head -1 | grep -q "🟢" && ok "rule of exactly 600 characters is fine" || bad "rule 600: $(idx 2>&1 | head -3)"
-printf '\xef\xbb\xbf[ rules ]\n"feedback_tests-before-refactor" = "ok"\n' > "$T/memory/rules.toml"
-out=$(idx 2>&1); echo "$out" | grep -q "🟢" && ok "BOM and [ rules ] are accepted" || bad "bom/spaced table: $out"
-printf '[rules]\n"feedback_tests-before-refactor" = "caf\xe9"\n' > "$T/memory/rules.toml"
-rec user_new.md user
-before=$(cat "$T/memory/MEMORY.md"); out=$(idx 2>&1); code=$?
-[ $code -eq 1 ] && echo "$out" | grep -q "❌ rules.toml: not UTF-8" && ! echo "$out" | grep -q "has no text" && [ "$before" = "$(cat "$T/memory/MEMORY.md")" ] \
-  && ok "non-UTF-8 rules.toml → one error naming it, MEMORY.md (with its rules) kept" || bad "non-utf8 rules: $code $out"
-echo "$out" | head -1 | grep -q "MEMORY.md not rebuilt" && ! echo "$out" | head -1 | grep -q "bytes" && ok "…the status line gives no sizes for a build it did not write" || bad "frozen status: $(echo "$out" | head -1)"
-err=$(hook "$T/memory/user_new.md" 2>&1); [ $? -eq 2 ] && echo "$err" | grep -q "not rebuilt" && echo "$err" | grep -q "rules.toml: not UTF-8" \
-  && ok "…and the hook tells the model its record is not indexed, and why" || bad "frozen silent in hook: $err"
-rec user_bad2.md bogus
-err=$(hook "$T/memory/user_bad2.md" 2>&1); echo "$err" | grep -q "user_bad2.md: type 'bogus'" && echo "$err" | grep -q "not rebuilt" \
-  && ok "…without hiding the written record's own errors" || bad "frozen hides record errors: $err"
-rm "$T/memory/user_bad2.md"
-printf '[rules]\n"feedback_tests-before-refactor" = "a\x01b"\n' > "$T/memory/rules.toml"
-idx 2>&1 | grep -q "contains U+0001" && ! grep -q $'\x01' "$T/memory/MEMORY.md" && ok "a raw control character in a rule → error, kept out of MEMORY.md" || bad "raw control: $(idx 2>&1)"
-printf '[rules]\n"feedback_tests-before-refactor" = "a\tb"\n' > "$T/memory/rules.toml"
-idx 2>&1 | head -1 | grep -q "🟢" && ok "a raw tab in a rule is fine" || bad "raw tab: $(idx 2>&1)"
+rec feedback_x.md feedback d "  load: always\n"
+out=$(idx 2>&1); code=$?
+[ $code -eq 1 ] && echo "$out" | grep -q 'feedback_x.md: load: always is not used' && echo "$out" | grep -q '"My rules" in CLAUDE.md' \
+  && ok "load: always → an error that points to \"My rules\" in CLAUDE.md" || bad "load always: $code $out"
+! grep -q "feedback_x" "$T/memory/MEMORY.md" && ok "…and the record is not indexed until fixed" || bad "load always indexed"
 
 echo "== concurrent rebuilds take turns"
 fresh
@@ -300,8 +257,8 @@ fresh
 grep -v "AUTO:END" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
 err=$(hook "$T/memory/MEMORY.md" 2>&1); [ $? -eq 2 ] && echo "$err" | grep -q "dropped" && ok "…and the hook tells the model its edit there was dropped" || bad "lost marker silent in hook: $err"
 fresh
-printf 'My own header line.\n\n## Rules of the house\n\n## Rules\n\nmine\n\n## Notes\n' > "$T/m"; grep -v "AUTO:START" "$T/memory/MEMORY.md" >> "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
-out=$(idx 2>&1); [ "$(grep -c "^## Rules$" "$T/memory/MEMORY.md")" = 2 ] && grep -q "## Notes" "$T/memory/MEMORY.md" && idx --check >/dev/null 2>&1 \
+printf 'My own header line.\n\n## Index of the house\n\n## Index\n\nmine\n\n## Notes\n' > "$T/m"; grep -v "AUTO:START" "$T/memory/MEMORY.md" >> "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
+out=$(idx 2>&1); [ "$(grep -c "^## Index$" "$T/memory/MEMORY.md")" = 2 ] && grep -q "## Notes" "$T/memory/MEMORY.md" && idx --check >/dev/null 2>&1 \
   && ok "START marker lost → repaired, header kept" || bad "lost START: $out $(cat "$T/memory/MEMORY.md")"
 fresh
 rec user_p.md user; hook "$T/memory/user_p.md" >/dev/null 2>&1
@@ -350,7 +307,7 @@ cp "$T/scripts.bak/memory-index.py" "$T/scripts/"
 fresh
 mkdir -p "$T/memory/team"; rec team/feedback_a.md feedback d "  load: always\n"
 err=$(hook "$T/memory/team/feedback_a.md" 2>&1); code=$?
-[ $code -eq 2 ] && echo "$err" | grep -q "team/feedback_a.md: load always" && ok "rule error of a record in a subfolder reaches the hook" || bad "subfolder rule: $code $err"
+[ $code -eq 2 ] && echo "$err" | grep -q "team/feedback_a.md: load: always is not used" && ok "a load: always error of a record in a subfolder reaches the hook" || bad "subfolder rule: $code $err"
 
 echo "== session start"
 fresh
@@ -469,6 +426,19 @@ out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=99999999
 echo "$out" | "$PY" -c "import json,sys;m=json.load(sys.stdin)['systemMessage'];assert 'Memory is not connected' in m and 'profile not filled' in m and m.count('/onboard')==1 and 'setup.py' not in m" 2>/dev/null \
   && ok "--hook: memory not connected and profile empty → one line, one command: /onboard" || bad "systemMessage priority: $out"
 
+echo "== harness rules (.claude/rules/harness.md, loaded by Claude Code itself)"
+H="$SRC/.claude/rules/harness.md"
+grep -qx "@../../identity.md" "$H" && [ -f "$(dirname "$H")/../../identity.md" ] && ok "harness.md brings in identity.md, and the relative path resolves" || bad "harness.md does not load identity.md"
+miss=""; for h in "## Session start" "## Language" "## Memory" "## Loops" "## Boundaries"; do grep -qx "$h" "$H" || miss="$miss $h"; done
+[ -z "$miss" ] && ok "harness.md keeps the sections the skills and the start hook point to" || bad "harness.md lost:$miss"
+n=$(grep -c '`.claude/rules/harness.md` § Memory' "$SRC/.claude/skills/session-save/SKILL.md"); ! grep -q '`CLAUDE.md` § Memory' "$SRC/.claude/skills/session-save/SKILL.md" && [ "$n" -ge 3 ] \
+  && ok "/session-save points to .claude/rules/harness.md § Memory ($n places)" || bad "session-save points elsewhere ($n)"
+grep -qx "## My rules" "$SRC/CLAUDE.md" && ok "CLAUDE.md has the \"## My rules\" heading (/session-save adds lines under it)" || bad "CLAUDE.md: no \"## My rules\" heading"
+! grep -rqE "rules\.toml|load: always" "$SRC/.claude" && ok "no rules.toml or load: always left in the harness texts" || bad "rules.toml or load: always in .claude: $(grep -rlE "rules\.toml|load: always" "$SRC/.claude")"
+if git -C "$SRC" rev-parse --git-dir >/dev/null 2>&1; then
+  git -C "$SRC" ls-files --error-unmatch CLAUDE.md .claude/rules/harness.md >/dev/null 2>&1 && ok "CLAUDE.md and the harness rules are in git (a clone gets them)" || bad "CLAUDE.md or .claude/rules/harness.md not in git"
+else skip "not a git folder — tracked files not checked"; fi
+
 echo "== hint to the model after a write"
 fresh
 rec user_h.md user d "" "see [[tests-befor-refactor]]"
@@ -522,6 +492,7 @@ cat <<EOF > x.md\n$(git push)\nEOF
 rm memory/junk.md
 /bin/rm memory/junk.md
 rm CLAUDE.md
+rm .claude/rules/harness.md
 unlink identity.md
 rm -rf scripts
 rm -rf .
@@ -628,6 +599,8 @@ echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessag
 wp PreToolUse c1f; echo y >> "$T/CLAUDE.md"
 out=$(wp PostToolUseFailure c1f); echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert d['hookSpecificOutput']['hookEventName']=='PostToolUseFailure' and 'CLAUDE.md' in d['systemMessage']" 2>/dev/null \
   && ok "a failing command that changed CLAUDE.md → still reported (PostToolUseFailure)" || bad "failure not watched: $out"
+mkdir -p "$T/.claude/rules"; echo r > "$T/.claude/rules/harness.md"; wp PreToolUse c1h; echo z >> "$T/.claude/rules/harness.md"
+out=$(wp PostToolUse c1h); echo "$out" | grep -q "rules/harness.md" && ok "the harness rules changed in the shell → reported" || bad "harness rules not watched: $out"
 "$PY" "$T/scripts/setup.py" >/dev/null
 wp PreToolUse c2; echo note > "$T/memory/user_n.md"
 "$PY" - "$T/.claude/settings.local.json" <<'PY'
@@ -703,7 +676,7 @@ echo "== settings"
 "$PY" - "$SRC/.claude/settings.json" <<'PY' && ok "settings: allow, ask rules and both guards are wired" || bad "settings changed: ask rules or guards missing"
 import json,sys
 s=json.load(open(sys.argv[1])); ask=set(s["permissions"]["ask"])
-need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/memory/rules.toml)","Edit(/.claude/**)","Edit(/scripts/**)",
+need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/.claude/**)","Edit(/scripts/**)",
       "Edit(**/scripts/memory-index.py)","Edit(**/scripts/session-start.py)"}  # allowed to run below: a look-alike elsewhere must not be written silently
 # the two scripts run without a prompt: shared allow works once the folder is trusted (measured 20.12, interactive); not in claude -p
 # accepted risk: the rule matches the command text, so a scripts/memory-index.py in another current folder (a nested clone) also runs unasked

@@ -8,13 +8,13 @@ disable-model-invocation: true
 
 Sums this session up into memory. This session's id: `${CLAUDE_SESSION_ID}`.
 
-Records follow the format and rules of `CLAUDE.md` § Memory and are written in the language set in `identity.md`; field names and section headings stay in English. Write and edit them with Write or Edit, not the shell.
+Records follow the format and rules of `.claude/rules/harness.md` § Memory and are written in the language set in `identity.md`; field names and section headings stay in English. Write and edit them with Write or Edit, not the shell.
 
-The run does not stop to wait for answers: what needs the user — a proposed pattern, a loop without a date — goes into the report as a question (step 7).
+The run does not stop to wait for answers: what needs the user — a proposed pattern, a loop without a date, a line proposed for "My rules" in `CLAUDE.md`, a change proposed for `identity.md` or `user-profile.md` — goes into the report as a question (step 7).
 
 ## 1. Is the session worth saving?
 
-Worth it: what `CLAUDE.md` § Memory calls a session worth saving. Not worth it: a question or two, only reading or searching.
+Worth it: what `.claude/rules/harness.md` § Memory calls a session worth saving. Not worth it: a question or two, only reading or searching.
 
 Not worth it → steps 3 and 5 only (a correction or a promise must not be lost even in a short session; a loop's source is then the record it belongs to, else `session <YYYY-MM-DD>`), then step 7 without the episode line, and stop.
 
@@ -27,9 +27,9 @@ Search `memory/episodic_*.md` for `originSessionId: ${CLAUDE_SESSION_ID}`. Episo
 
 ## 3. Records missed along the way
 
-Go through the session for what `CLAUDE.md` § Memory says to write and was not written: a correction or a stated preference (`feedback`), a decision with its reason (`project`), something about the user that will matter later (`user`), a place outside this folder (`reference`).
+Go through the session for what `.claude/rules/harness.md` § Memory says to write and was not written: a correction or a stated preference (`feedback`), a decision with its reason (`project`), something about the user that will matter later (`user`), a place outside this folder (`reference`).
 
-Write them now, without asking — `CLAUDE.md` already allows these. A record on the same thing exists → update it instead. Each one goes into the report.
+Write them now, without asking — `.claude/rules/harness.md` already allows these. A record on the same thing exists → update it instead. Each one goes into the report. How we talk (language, form of address, answer length) or a new area of the user's life is not a record: not yet proposed in this session → the report asks, with the change proposed for `identity.md` or `user-profile.md` (`.claude/rules/harness.md` § Boundaries). A rule the user wants every time it applies, or a change or cancel of what the harness does — a rule of `.claude/rules/harness.md`, a step of a skill, what a hook reports ("stop reminding me about …") — needs a line under "My rules" in `CLAUDE.md` (`.claude/rules/harness.md` § Boundaries says which): not yet proposed in this session → the report asks, with the line, linking to the record that keeps the reason if there is one. A change or cancel of what the harness does gets no record — only the line.
 
 ## 4. Patterns
 
@@ -93,6 +93,6 @@ The report, short, in the user's language:
 - patterns: evidence added;
 - loops: added, closed;
 - the check: clean, or what is still wrong;
-- questions: a proposed pattern, a loop without a date.
+- questions: a proposed pattern, a loop without a date, a "My rules" line, a change to `identity.md` or `user-profile.md`.
 
-**On the answer**, in the next turn: a yes to the pattern → write it, link it from the episode's `## Decisions` and from a record it builds on, if there is one; set their `updated` to today; a date → the loop row. Then the check again.
+**On the answer**, in the next turn: a yes to the pattern → write it, link it from the episode's `## Decisions` and from a record it builds on, if there is one; set their `updated` to today; a date → the loop row; a yes to a "My rules" line → add it under `## My rules` in `CLAUDE.md` with Edit (Claude Code asks permission); no such heading → append at the end `## My rules`, then the line "Where my rules below contradict the harness rules, mine win.", then the rule; a yes to a change in `identity.md` or `user-profile.md` → that change with Edit, nothing else in the file. Then the check again.

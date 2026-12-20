@@ -10,8 +10,7 @@ Alex uses one assistant for four areas: work (a billing migration), Portuguese, 
 |---|---|
 | [identity.md](identity.md) | Loaded every session: who the assistant is, who the user is, the language |
 | [user-profile.md](user-profile.md) | Read when a task needs it: areas, how to work, goals |
-| [memory/MEMORY.md](memory/MEMORY.md) | Generated every session: rules word for word, one line per indexed record, hubs, the three latest sessions |
-| [memory/rules.toml](memory/rules.toml) | The two rules — text only the user writes |
+| [memory/MEMORY.md](memory/MEMORY.md) | Generated every session: one line per indexed record, hubs, the three latest sessions |
 | [memory/hub-project.md](memory/hub-project.md) | A hub: every record of a type, including search-only, stale and archived ones |
 | [cos/loops.md](cos/loops.md) | Promises, waits, watches and reminders with trigger dates; closed ones with evidence. `billing-cutover-check` is past its trigger: the kind of loop the start hook raises |
 
@@ -19,8 +18,8 @@ Alex uses one assistant for four areas: work (a billing migration), Portuguese, 
 
 | Record | Area | Demonstrates |
 |---|---|---|
-| [feedback_tests-before-refactor](memory/feedback_tests-before-refactor.md) | work | A rule: `load: always` + text in `rules.toml` → in every session |
-| [feedback_portuguese-correct-after-sentence](memory/feedback_portuguese-correct-after-sentence.md) | Portuguese | A second rule, from another area |
+| [feedback_tests-before-refactor](memory/feedback_tests-before-refactor.md) | work | A rule: a line in Alex's "My rules" (below) links here for the reason |
+| [feedback_portuguese-correct-after-sentence](memory/feedback_portuguese-correct-after-sentence.md) | Portuguese | A second rule, from another area — the same kind of line |
 | [feedback_runbook-format](memory/feedback_runbook-format.md) | work | An ordinary preference: one line in the index, Why / How to apply |
 | [feedback_one-change-per-week](memory/feedback_one-change-per-week.md) | running | A preference learned after a mistake |
 | [user_deple-writing-weakest](memory/user_deple-writing-weakest.md) | Portuguese | A fact about the user that changes how the assistant works |
@@ -39,6 +38,19 @@ Alex uses one assistant for four areas: work (a billing migration), Portuguese, 
 | [episodic_2026-12-12_cutover-dry-run](memory/episodic_2026-12-12_cutover-dry-run.md) | work | A chain: links to the previous session of the same line |
 | [episodic_2026-12-15_deple-mock](memory/episodic_2026-12-15_deple-mock.md) | Portuguese | A session that creates a `user` record and, through `/session-save`, a pattern |
 | [episodic_2026-12-17_week-review](memory/episodic_2026-12-17_week-review.md) | running | The second pattern proposed and accepted; six sessions, three in "Recent": the index stays small |
+
+## Alex's rules
+
+A rule Alex wants in every session is a line under "My rules" in `CLAUDE.md` at the root of the folder, linking to the record that keeps the reason. The example has no `CLAUDE.md` of its own on purpose: Claude Code also loads a `CLAUDE.md` from a subfolder once it reads a file there, and Alex's rules would reach your sessions. Alex's would read:
+
+```markdown
+## My rules
+
+Where my rules below contradict the harness rules, mine win.
+
+- Before refactoring a module, run its tests and show they pass; refactor only on green ([why](memory/feedback_tests-before-refactor.md)).
+- In Portuguese practice, correct after the sentence is finished, never in the middle of it ([why](memory/feedback_portuguese-correct-after-sentence.md)).
+```
 
 Each episode carries `originSessionId`: by it a second `/session-save` in the same session extends that episode instead of writing another.
 

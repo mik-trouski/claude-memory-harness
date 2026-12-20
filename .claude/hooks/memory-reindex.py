@@ -28,12 +28,9 @@ r = subprocess.run([sys.executable, os.path.join(root, "scripts", "memory-index.
 out = r.stdout.splitlines() + r.stderr.splitlines()
 # Only problems the model can fix in the file it just wrote — matched exactly, not by substring
 # (user_x.md must not be blamed for user_x2.md). MEMORY.md problems belong to whoever edited it.
-mine = [l for l in out if l.strip().startswith(f"❌ {rel}:") or (rel != "MEMORY.md" and l.strip().startswith(f"❌ {os.path.splitext(rel)[0]}:"))]
+mine = [l for l in out if l.strip().startswith(f"❌ {rel}:")]
 if rel == "MEMORY.md":
     mine = [l for l in out if l.strip().startswith("❌ MEMORY.md")]
-# Index frozen (rules.toml unreadable): whatever was written stays out of the index — the model must know.
-if any(l.strip().startswith("❌ MEMORY.md: not rebuilt") for l in out):
-    mine += [l for l in out if l.strip().startswith(("❌ MEMORY.md: not rebuilt", "❌ rules.toml")) and l not in mine]
 # exit 3 from the crash handler, or no status line at all (died before it could print one: SyntaxError, import)
 crash = r.returncode not in (0, 1, 2) or not out or not out[0].startswith("memory-index:")
 # Hints for the written file (a likely typo in a wiki link): told to the model, not an error.

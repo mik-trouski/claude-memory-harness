@@ -9,7 +9,6 @@
       "Edit(/CLAUDE.local.md)",
       "Edit(/identity.md)",
       "Edit(/user-profile.md)",
-      "Edit(/memory/rules.toml)",
       "Edit(/.claude/**)",
       "Edit(/scripts/**)",
       "Bash(git commit:*)",

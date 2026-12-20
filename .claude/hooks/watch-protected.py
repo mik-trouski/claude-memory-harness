@@ -12,7 +12,7 @@ from the command text never ends, so this hook checks the result instead:
 It detects, it does not prevent: the files are in git, `git checkout -- <file>` restores them. A command left
 running in the background can write after the check — that is not seen.
 
-Watched: CLAUDE.md, CLAUDE.local.md, identity.md, user-profile.md, memory/rules.toml; in .claude/ the settings
+Watched: CLAUDE.md, CLAUDE.local.md, identity.md, user-profile.md; in .claude/ the settings
 and the folders that hold behaviour (hooks, skills, agents, commands, rules, output-styles) — not Claude Code's
 own runtime files there; scripts/ (without __pycache__, node_modules, virtualenvs). settings.local.json is
 compared without autoMemoryDirectory (setup.py writes it) and permissions.allow (Claude Code adds to it when
@@ -22,7 +22,7 @@ inode — cheap enough for every Bash call. Never fails the command; HARNESS_GUA
 import hashlib, json, os, sys, tempfile, time
 
 ROOT = os.environ.get("CLAUDE_PROJECT_DIR") or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-FILES = ["CLAUDE.md", "CLAUDE.local.md", "identity.md", "user-profile.md", "memory/rules.toml", ".claude/settings.json"]
+FILES = ["CLAUDE.md", "CLAUDE.local.md", "identity.md", "user-profile.md", ".claude/settings.json"]
 LOCAL_SETTINGS = ".claude/settings.local.json"
 DIRS = [".claude/hooks", ".claude/skills", ".claude/agents", ".claude/commands", ".claude/rules", ".claude/output-styles", "scripts"]
 SKIP_DIRS = {"__pycache__", "node_modules", ".venv", "venv", ".git"}

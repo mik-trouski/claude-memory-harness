@@ -4,7 +4,6 @@ description: Before refactoring a module, run its tests and show they pass; refa
 metadata:
   type: feedback
   status: active
-  load: always
   hook: "tests green before any refactor"
   created: 2026-11-03
   updated: 2026-11-03

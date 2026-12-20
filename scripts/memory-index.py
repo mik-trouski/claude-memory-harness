@@ -2,7 +2,6 @@
 """memory-index.py — builds memory/MEMORY.md and the per-type hubs, and guards the memory schema.
 
 MEMORY.md is a dispatcher, not a catalogue. Between the AUTO markers it generates:
-  Rules   — text from memory/rules.toml for records with `load: always` (only the user sets these)
   Index   — one line per record with `load: index`: [slug](file) — hook (no hook → description)
   Hubs    — links to memory/hub-<type>.md, which list every record, including `load: search` and the archive
   Recent  — the three latest episodic records
@@ -12,8 +11,8 @@ Pointer lines the model appends below the markers
 (the built-in auto-memory tells it to) are absorbed: a pointer to an existing record is dropped,
 a pointer to a missing record stays and counts as a problem.
 
-rules.toml and frontmatter are checked both ways: a record with `load: always` but no rule text, and
-rule text without a `load: always` record, are both errors — a rule cannot disappear silently.
+No rules section: a rule the user wants every session is a line under "My rules" in CLAUDE.md, which
+Claude Code loads whole; the line links to its record for the reason. `load: always` is an error that says so.
 
 Budget, in bytes because Claude Code cuts MEMORY.md at 25KB or 200 lines: target 12,000 (warning),
 ceiling 24,000 bytes / 200 lines (refuses to write).
@@ -22,7 +21,7 @@ Two rebuilds at once (two memory writes in one turn, a session start racing a ho
 memory/.index.lock: otherwise the one that read the files first could write last and drop a record.
 
   python3 scripts/memory-index.py            rebuild MEMORY.md and hubs
-  python3 scripts/memory-index.py --check    check only: schema, links, rules, index matches the files
+  python3 scripts/memory-index.py --check    check only: schema, links, index matches the files
   python3 scripts/memory-index.py --hint-for user_x.md   also hint likely wiki-link typos in that record
 Exit: 0 — clean; 1 — problems (--check) or schema errors; 2 — over the ceiling, nothing written; 3 — crashed.
 """
@@ -36,11 +35,10 @@ except ImportError:
 ROOT = os.environ.get("HARNESS_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEM = os.path.join(ROOT, "memory")
 INDEX = os.path.join(MEM, "MEMORY.md")
-RULES = os.path.join(MEM, "rules.toml")
 
 TYPES = ["feedback", "pattern", "user", "reference", "project", "episodic"]  # output order
 STATUSES = {"draft", "active", "stale", "archived"}
-LOADS = {"always", "index", "search"}
+LOADS = {"index", "search"}
 SEARCH_TYPES = {"episodic", "reference", "project"}  # found by search, not listed in the index by default
 HUB_FILES = {f"hub-{t}.md" for t in TYPES}  # generated; any other hub-*.md is an ordinary record
 # Claude Code loads "the first 200 lines or 25KB of MEMORY.md" and drops the rest — bytes, not characters:
@@ -130,75 +128,6 @@ def link_errors(path, body):
     return errs
 
 
-RULE_LINE = re.compile(r'^\s*(?:"([^"\\]+)"|([A-Za-z0-9_-]+))\s*=\s*"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$')
-RULE_MAX = 600  # characters: a rule is a sentence or two, not an essay — it is loaded every session
-UNPRINTABLE = re.compile("[\x00-\x08\x0a-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]")  # tab is fine
-ESCAPE = re.compile(r"\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)")
-
-
-def unescape(text, where, errors):
-    """TOML basic-string escapes a rule needs: \\" \\\\ \\uXXXX \\UXXXXXXXX; \\n and \\t become a space
-    (a rule is one line in MEMORY.md). Any other escape is an error — TOML rejects it too."""
-    def one(e):
-        c = e.group(1)
-        if c in ('"', "\\"):
-            return c
-        if c in ("n", "t"):
-            return " "
-        if len(c) > 1:
-            cp = int(c[1:], 16)
-            if cp == 9:  # \u0009 is a tab, like \t
-                return " "
-            if cp <= 0x10FFFF and not 0xD800 <= cp <= 0xDFFF and cp >= 0x20 and not 0x7F <= cp <= 0x9F:
-                return chr(cp)
-            errors.append(f"{where} — \\{c} is not a printable character")
-            return "\\" + c
-        errors.append(f"{where} — unknown escape \\{c}; allowed: \\\" \\\\ \\n \\t \\uXXXX")
-        return "\\" + c
-    return ESCAPE.sub(one, text)
-
-
-def load_rules(errors):
-    """Narrow TOML subset, no tomllib (Python 3.9 has none): comments, a [rules] table and
-    one-line `"<record file name without .md>" = "text"` entries. Anything else is an error, never skipped.
-    → dict, or None when the file cannot be read (then rules are not checked against records)."""
-    if not os.path.exists(RULES):
-        return {}
-    try:
-        text = open(RULES, encoding="utf-8-sig").read()
-    except UnicodeDecodeError as e:
-        errors.append(f"rules.toml: not UTF-8 (byte {e.start}) — save it as UTF-8")
-        return None
-    rules, table = {}, None
-    for n, line in enumerate(re.split(r"\r\n|\r|\n", text), 1):  # not splitlines(): it also splits on U+2028 etc.
-        s = line.strip()
-        if not s or s.startswith("#"):
-            continue
-        if s.startswith("["):
-            table = re.sub(r"\s", "", s.split("#")[0])  # `[ rules ]` is the same table in TOML
-            if table != "[rules]":
-                errors.append(f"rules.toml:{n}: only the [rules] table is allowed, got {table}")
-            continue
-        m = RULE_LINE.match(line)
-        if not m or table != "[rules]":
-            errors.append(f"rules.toml:{n}: not a one-line `\"<record file name without .md>\" = \"text\"` entry under [rules]: {s[:60]}")
-            continue
-        k = m.group(1) or m.group(2)
-        v = unescape(m.group(3), f"rules.toml:{n}: `{k}`", errors)
-        raw = UNPRINTABLE.search(v)  # typed in directly, not as an escape: controls, line and direction marks
-        if raw:
-            errors.append(f"rules.toml:{n}: `{k}` — contains U+{ord(raw.group()):04X}, a control or direction character")
-            v = UNPRINTABLE.sub(" ", v)  # reported, and kept out of MEMORY.md: it would be loaded every session
-        if k in rules:
-            errors.append(f"rules.toml:{n}: `{k}` is defined twice")
-        if not v.strip():
-            errors.append(f"rules.toml: `{k}` — empty text")
-        elif len(v) > RULE_MAX:
-            errors.append(f"rules.toml: `{k}` — {len(v)} characters, over {RULE_MAX}")
-        rules[k] = v
-    return rules
-
-
 def collect():
     recs, errors, warnings = [], [], []
     for dp, dns, fns in os.walk(MEM):
@@ -234,7 +163,10 @@ def collect():
             if archived and status != "archived":
                 errors.append(f"{rel}: in archive/, but status is '{status}'")
             load = f.get("load") or default_load(f, archived)
-            if load not in LOADS:
+            if load == "always":
+                errors.append(f"{rel}: load: always is not used — a rule for every session is a line under \"My rules\" in "
+                              "CLAUDE.md that links to this record (the user approves it); drop the field")
+            elif load not in LOADS:
                 errors.append(f"{rel}: load '{load}' is not one of {sorted(LOADS)}")
             for bad in link_errors(path, body):
                 # the archive is read-only history: a broken link there is a warning, not an error
@@ -249,16 +181,7 @@ def collect():
                          "status": status, "load": load, "archived": archived, "when": when,
                          "mtime": os.path.getmtime(path),  # same-day order: latest edit first
                          "hook": f.get("hook") or f.get("description", ""), "body": body})
-    rules = load_rules(errors)
-    if rules is None:  # unreadable: one error is enough, no "has no text" for every rule record
-        return recs, None, errors, warnings
-    # keyed by stem (rules.toml), reported by path: the reindex hook matches errors to the file it saw
-    always = {r["stem"]: r["rel"] for r in recs if r["load"] == "always" and not r["archived"]}
-    for k in sorted(set(always) - set(rules)):
-        errors.append(f"{always[k]}: load always, but rules.toml has no text for `{k}`")
-    for k in sorted(set(rules) - set(always)):
-        errors.append(f"rules.toml: `{k}` — no record with load: always (or no record at all)")
-    return recs, rules, errors, warnings
+    return recs, errors, warnings
 
 
 def wiki_typos(recs, rel):
@@ -306,16 +229,10 @@ def clip(s, n=RECENT_MAX):
     return cut + "…"
 
 
-def render(recs, rules, header, tail):
+def render(recs, header, tail):
     live = [r for r in recs if not r["archived"]]
     order = lambda r: (TYPES.index(r["type"]), r["slug"])
-    out = [START, "", "## Rules", ""]
-    rule_recs = sorted((r for r in live if r["load"] == "always" and r["stem"] in rules), key=order)
-    if rule_recs:
-        out += [f"- **[{r['slug']}]({r['file']})** — " + " ".join(rules[r["stem"]].split()) for r in rule_recs]
-    else:
-        out.append("_None yet: only the user sets `load: always`._")
-    out += ["", "## Index", ""]
+    out = [START, "", "## Index", ""]
     indexed = False
     for t in TYPES:
         items = sorted((r for r in live if r["load"] == "index" and r["type"] == t), key=order)
@@ -358,9 +275,9 @@ def split_existing():
     lost = " — the generated block was rebuilt; anything added inside it was dropped: re-add pointers, move notes into a record"
     if has_start:  # END lost: everything after START is the old generated block
         return text.split(START)[0], "", "AUTO:END marker was missing" + lost
-    if has_end:  # START lost: the generated block begins at its own `## Rules` line, the last one before END
+    if has_end:  # START lost: the generated block begins at its own `## Index` line, the last one before END
         before, tail = text.split(END, 1)
-        i = before.rfind("\n## Rules\n")
+        i = before.rfind("\n## Index\n")
         return (before[:i + 1] if i >= 0 else DEFAULT_HEADER), tail, "AUTO:START marker was missing" + lost
     return DEFAULT_HEADER, text, None  # first run over a foreign file: everything is tail to absorb
 
@@ -399,13 +316,7 @@ def main():
         print("  ❌ memory/ is missing — restore it or run from the repo root")
         return 1
     held, lock_note = (None, None) if a.check else lock()  # held open until exit: covers reading → writing
-    recs, rules, errors, warnings = collect()
-    # rules.toml unreadable: building now would drop every rule from MEMORY.md — keep the old file instead
-    frozen = rules is None
-    rules = rules or {}
-    if frozen:  # an ❌ MEMORY.md line, so the reindex hook tells the model whatever file it just wrote
-        errors.append("MEMORY.md: not rebuilt — rules.toml cannot be read; records written now stay out of the index "
-                      "until the user fixes it (tell the user, do not edit rules.toml)")
+    recs, errors, warnings = collect()
     header, tail, note = split_existing()
     if note:
         errors.append(f"MEMORY.md: {note}")
@@ -423,10 +334,9 @@ def main():
     if leftover:
         errors.append(f"MEMORY.md: {len(leftover)} line(s) below the markers are not pointers — move them into a record: "
                       + " | ".join(l.strip()[:60] for l in leftover[:3]))
-    text, auto, hubs = render(recs, rules, header, tail2)
+    text, auto, hubs = render(recs, header, tail2)
     size, lines = len(text.encode("utf-8")), text.count("\n")
     idx_size = len(auto.split("## Index")[1].split("## Hubs")[0].encode("utf-8"))
-    rules_size = len(auto.split("## Rules")[1].split("## Index")[0].encode("utf-8"))
     if a.hint_for:  # the reindex hook passes these to the model as a hint for the file it just wrote
         warnings += [f"{a.hint_for}: wiki link [[{t}]] has no record — did you mean [[{near}]]?"
                      for t, near in wiki_typos(recs, a.hint_for)]
@@ -457,20 +367,15 @@ def main():
     # 🔴/🟢 in the summary, ❌ only on problem lines: the reindex hook looks for ❌ lines naming its file.
     bad = len(errors) + len(stale)
     status = f"🔴 problems {bad}" if bad else "🟢"
-    sizes = ("MEMORY.md not rebuilt" if frozen else  # no numbers for a build that is not written
-             f"MEMORY.md {size} bytes, {lines} lines (rules {rules_size}, index {idx_size}) · target {TARGET}, ceiling {CEILING}")
+    sizes = f"MEMORY.md {size} bytes, {lines} lines (index {idx_size}) · target {TARGET}, ceiling {CEILING}"
     by_load = ", ".join(f"{k} {v}" for k, v in sorted(loads.items()))
     report = [f"memory-index: {status} · records {len(recs)}{f' ({by_load})' if by_load else ''} · {sizes}"]
-    if absorbed and not frozen:
+    if absorbed:
         report.append(f"  absorbed model pointers: {len(absorbed)}")
     report += [f"  ❌ {e}" for e in errors + stale] + [f"  ⚠️  {w}" for w in warnings]  # errors first: callers cap the lines
     if over or a.check:
         print("\n".join(report))
         return 2 if over else (1 if (errors or stale) else 0)
-    if frozen:
-        report.append("  written: nothing — rules.toml cannot be read, MEMORY.md and hubs kept as they were")
-        print("\n".join(report))
-        return 1
     # Write first, report after: if writing fails, the crash handler prints 🔴 — never a 🟢 line before a crash.
     changed = []
     for name, body in [("MEMORY.md", text)] + sorted(hubs.items()):

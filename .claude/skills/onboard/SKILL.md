@@ -79,7 +79,7 @@ Then one message:
 
 - Done, in one line.
 - `git remote -v` lists a remote → its address and one line: if it is your own repository, keep it private — the profile and memory go there on push; if it is the original template or a fork of it, it is public — don't push there; for a backup, make your own private repository ("Use this template" → Private) and point `origin` at it. No remote, or not a git folder → nothing.
-- How to go on, 3–4 lines: just talk to me; say "remember …" and I write it down; at the end of a session worth keeping — `/session-save`; to add an area or change something — `/onboard` again.
+- How to go on, 3–4 lines: just talk to me; say "remember …" and I write it down; at the end of a session worth keeping — `/session-save`; to add an area or update the profile — `/onboard` again; a rule for every time it applies, or a change to what I do — just tell me, I propose a line for `CLAUDE.md`.
 - `examples/` exists → last, a question: delete the example? Why: when I search memory, the example's facts (Alex's) can get mixed with yours; the example stays in the original repository on GitHub.
 
 On the answer: yes → `rm -rf examples`, say it is gone; no → it stays, and can be deleted any time.
