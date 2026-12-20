@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""PreToolUse hook (Bash): git commands that publish or discard work, and file deletion, ask the user first.
+"""PreToolUse hook (Bash): git commands that write history, publish or discard work, and file deletion, ask the user first.
 
 Asks for:
-  - git commit, push, reset, clean, restore (not `restore --staged`), rm (not `--cached`),
-    checkout of files or with -f, switch -f / --discard-changes, stash drop | clear — not for --dry-run or --help;
+  - git commit, merge, pull, rebase, cherry-pick, revert, am, filter-branch, filter-repo, update-ref, push, reset,
+    clean, restore (not `restore --staged`), rm (not `--cached`), checkout of files or with -f / -B,
+    switch -f / -C / --force-create / --discard-changes, stash drop | clear, reflog expire | delete,
+    branch -D / -M / -C / -f / --force, tag -d / --delete / -f / --force — not for --dry-run or --help.
+    Long options count in any abbreviation git accepts (`--del`, `--forc`);
   - deleting the assistant's own files — memory/, cos/, CLAUDE.md, CLAUDE.local.md, identity.md, user-profile.md,
     .claude/, scripts/, tests/, or a folder that holds them — with rm, unlink, rmdir, shred, `find … -delete`,
     `find … -exec|-ok rm`. Temp files, build output and anything outside the folder delete without a question.
@@ -18,13 +21,17 @@ Writes to the assistant's own rules and guards through the shell are not guessed
 here — that is an arms race with shell syntax. watch-protected.py compares those files before and after
 each Bash call instead.
 
+Not covered: git aliases (`git -c alias.m=merge m`, aliases in git config), `gc --prune`, `replace`,
+`fetch … src:dst -f`, `worktree add -B`, and git run from another program.
+
 Insurance against accidents, not a lock: `python3 -c "…"` can still delete anything. A crash lets the
-command through (exit 0) — breaking every Bash call would be worse; the plain `rm` / `git commit` permission
-rules still apply. HARNESS_GUARD_STRICT=1 re-raises (tests).
+command through (exit 0) — breaking every Bash call would be worse; the `git commit|push|reset|clean`
+permission rules still apply (deletion has none: a prefix rule would ask on every `rm`). HARNESS_GUARD_STRICT=1 re-raises (tests).
 """
 import json, os, re, shlex, sys
 
-GIT_ALWAYS = {"commit", "push", "reset", "clean"}
+GIT_ALWAYS = {"commit", "merge", "pull", "rebase", "cherry-pick", "revert", "am", "filter-branch", "filter-repo",
+              "update-ref", "push", "reset", "clean"}
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"}
 DELETERS = {"rm", "unlink", "rmdir", "shred"}
 ROOT = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR")
@@ -196,7 +203,9 @@ def git_verdict(args, cwd):
     if "--help" in rest or rest == ["-h"] or "--dry-run" in rest \
             or (sub in ("clean", "push") and any("n" in a for a in short)):
         return None
-    force = "--force" in rest or any("f" in a for a in short)
+    def opt(name):  # a long option, or an abbreviation of it: git accepts any unambiguous prefix
+        return any(a == name or (len(a) > 2 and name.startswith(a)) for a in rest)
+    force = opt("--force") or any("f" in a for a in short)
     if sub in GIT_ALWAYS:
         return f"git {sub}"
     if sub == "restore":
@@ -205,17 +214,27 @@ def git_verdict(args, cwd):
     if sub == "rm":
         return None if "--cached" in rest else "git rm (deletes files)"
     if sub == "checkout":
-        if not force and any(a in ("-b", "-B", "--orphan") for a in rest):
+        if any("B" in a for a in short):
+            return "git checkout -B (resets a branch)"
+        if not force and any(a in ("-b", "--orphan") for a in rest):
             return None  # creating a branch
         paths = [a for a in rest if not a.startswith("-")]
         if force or "--" in rest or "." in rest or len(paths) > 1 or (paths and cwd is None) \
                 or any(re.search(r"[*?\[]", p) or p.startswith(":") or os.path.exists(os.path.join(cwd, p)) for p in paths):
             return "git checkout of files (discards changes)"
         return None  # switching branches
-    if sub == "switch" and (force or "--discard-changes" in rest):
+    if sub == "switch" and (any("C" in a for a in short) or opt("--force-create")):
+        return "git switch -C (resets a branch)"
+    if sub == "switch" and (force or opt("--discard-changes")):
         return "git switch --discard-changes"
     if sub == "stash" and rest[:1] and rest[0] in ("drop", "clear"):
         return f"git stash {rest[0]}"
+    if sub == "reflog" and rest[:1] and rest[0] in ("expire", "delete"):
+        return f"git reflog {rest[0]} (drops recovery points)"
+    if sub == "branch" and (force or any(c in a for a in short for c in "DMC")):
+        return "git branch, forced (can drop commits)"  # plain -d refuses an unmerged branch
+    if sub == "tag" and (force or opt("--delete") or any("d" in a for a in short)):
+        return "git tag -d / -f (drops or moves a tag)"
     return None
 
 
@@ -356,7 +375,7 @@ def main():
             "hookEventName": "PreToolUse",
             "permissionDecision": "ask",
             "permissionDecisionReason": f"{why}: needs the user's explicit yes — this assistant does not commit, push, "
-                                        "discard work or delete files on its own. Show what it will do and wait.",
+                                        "rewrite history, discard work or delete files on its own. Show what it will do and wait.",
         }}))
     return 0
 

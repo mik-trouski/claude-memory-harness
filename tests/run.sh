@@ -535,6 +535,40 @@ git restore --staged --worktree a.ts
 git switch -f main
 git stash clear
 git checkout .
+git merge feature
+git -C repo pull
+git pull --rebase origin main
+git rebase main
+git rebase --continue
+git cherry-pick abc123
+git revert HEAD
+git am fix.patch
+git filter-branch --tree-filter 'rm x' HEAD
+git branch -D old
+git branch -df old
+git branch --delete --force old
+git branch -f main HEAD~1
+git branch -M new
+git tag -d v1
+git tag --delete v1
+git tag -f v1
+git tag -fa v1
+git tag --force v1
+git tag --del v1
+git tag --forc v1
+git branch --delete -f old
+git branch --forc old
+git branch --copy -f a b
+git branch -C a b
+git -c x=y merge feature
+git --no-pager -c x=y branch -D a
+git merge --abort
+git switch -C main HEAD~2
+git switch --force-create main
+git checkout -B main HEAD~2
+git checkout -B main
+git update-ref -d refs/heads/x
+git reflog expire --expire=now --all
 CASES
 while IFS= read -r c; do c=$(printf '%b' "$c")
   [ -z "$(gb "$c")" ] && ok "passes: $(echo "$c" | head -1)" || bad "bash guard false alarm: $c"
@@ -556,6 +590,34 @@ git checkout main
 cd scripts && git checkout main
 git checkout -b scripts
 git switch -c feature
+git branch
+git branch -a
+git branch feature
+git branch -d merged
+git branch --delete merged
+git branch --show-current
+git merge-base main HEAD
+git merge --help
+git pull --dry-run
+git tag
+git tag -l 'v*'
+git tag -a v1 -m release
+git branch -vv
+git branch -avv
+git branch --format='%(refname)'
+git branch --contains abc
+git branch --sort=-committerdate
+git branch -dr origin/x
+git branch -m a b
+git branch -u origin/x
+git tag -n
+git tag -n5
+git tag --list
+git tag -l --sort=-creatordate
+git cherry main
+git checkout -b feature
+git switch main
+git reflog
 echo "a; git commit later"
 echo 'literal $(git push) text'
 cat > notes.md <<EOF\ngit push origin main\nEOF
