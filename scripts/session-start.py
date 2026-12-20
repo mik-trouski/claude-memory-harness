@@ -27,6 +27,15 @@ except ValueError:
 STATUS = re.compile(r"open|closed(?: (\d{4}-\d{2}-\d{2}))?")
 SHOW_MAX = 7  # due loops
 PROBLEMS_MAX = 6  # memory-index problem lines
+BROKEN_MAX = 3  # unparsed loop rows
+# Claude Code passes a hook's additionalContext whole up to 10,000 characters (measured, 2.1.353); past that the
+# model sees only a ~2 KB preview. Counted in UTF-16 units, as JavaScript counts a string: an emoji outside the BMP
+# is two — never fewer than characters, so the cap holds either way.
+TEXT_MAX = 9000
+
+
+def utf16(s):
+    return len(s.encode("utf-16-le")) // 2
 PENDING = os.path.join(ROOT, ".claude", ".restart-pending")  # setup.py touches it when it changes the memory path
 
 
@@ -178,11 +187,21 @@ def main():
         if due or broken:
             out += ["", f"## Due loops ({len(due)} due of {n_open} open)"]
             out += due[:SHOW_MAX] + ([f"- … {len(due) - SHOW_MAX} more — see `cos/loops.md`"] if len(due) > SHOW_MAX else [])
-            out += [f"- ⚠️ {b}" for b in broken]
+            out += [f"- ⚠️ {b}" for b in broken[:BROKEN_MAX]]
+            out += [f"- ⚠️ … {len(broken) - BROKEN_MAX} more unparsed rows — see `cos/loops.md`"] if len(broken) > BROKEN_MAX else []
     text = "\n".join(out)
     if "--hook" not in sys.argv:
         print(text)
         return 0
+    if utf16(text) > TEXT_MAX:  # setup and memory come first, so the cut falls on loops
+        note = "\n\n… cut to fit the hook limit — the full report: `python3 scripts/session-start.py`"
+        kept, size = [], utf16(note)
+        for line in text.split("\n"):  # whole lines only
+            size += utf16(line) + 1
+            if size > TEXT_MAX:
+                break
+            kept.append(line)
+        text = "\n".join(kept) + note
     # As a hook: the text goes to the model as context. A setup warning also goes straight to the user
     # (systemMessage): a live run showed the model may answer the question and never mention it.
     res = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}

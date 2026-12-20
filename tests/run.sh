@@ -428,6 +428,25 @@ out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=99999999
 echo "$out" | "$PY" -c "import json,sys;m=json.load(sys.stdin)['systemMessage'];assert 'Memory is not connected' in m and 'profile not filled' in m and m.count('/onboard')==1 and 'setup.py' not in m" 2>/dev/null \
   && ok "--hook: memory not connected and profile empty → one line, one command: /onboard" || bad "systemMessage priority: $out"
 
+echo "== start report fits the hook limit (Claude Code shows a 2 KB preview past 10,000 characters)"
+fresh
+cp "$T/cos/loops.md" "$T/loops.orig"
+ctx() { HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=9999999999 "$PY" "$T/scripts/session-start.py" --hook </dev/null | js "$1"; }
+ctx "assert 'cut to fit' not in c" && ok "a normal report is not cut" || bad "normal report cut"
+"$PY" -c "import sys;open(sys.argv[1],'a').write(''.join(f'| long-{i} | promise | {\"y\"*1500} | 2026-12-01 | open | ep |\n' for i in range(7)))" "$T/cos/loops.md"
+ctx "assert len(c.encode('utf-16-le'))//2<=9000 and '## Memory' in c and 'long-0' in c and c.rstrip().endswith('\`python3 scripts/session-start.py\`')" \
+  && ok "7 loops of 1,500 characters → cut at 9,000, memory and first loop kept, note says how to see all" || bad "long loops: $(ctx 'print(len(c))')"
+[ "$(start | wc -c)" -gt 10000 ] && ok "a plain run prints the full report" || bad "plain run cut too"
+cp "$T/loops.orig" "$T/cos/loops.md"
+"$PY" -c "import sys;open(sys.argv[1],'a').write(''.join(f'| emoji-{i} | promise | {chr(0x1F525)*1500} | 2026-12-01 | open | ep |\n' for i in range(7)))" "$T/cos/loops.md"
+ctx "assert len(c.encode('utf-16-le'))//2<=9000 and 'emoji-0' in c and 'cut to fit' in c" \
+  && ok "emoji outside the BMP count twice, as JavaScript counts them → still under 9,000" || bad "emoji loops: $(ctx 'print(len(c.encode(\"utf-16-le\"))//2)')"
+cp "$T/loops.orig" "$T/cos/loops.md"
+"$PY" -c "import sys;open(sys.argv[1],'a').write(''.join(f'| broken-{i} | promise | too few columns |\n' for i in range(120)))" "$T/cos/loops.md"
+ctx "assert c.count('columns instead of 6')==3 and '117 more unparsed rows' in c and 'cut to fit' not in c" \
+  && ok "120 unparsed rows → 3 shown and a count, no cut needed" || bad "broken rows: $(ctx 'print(c[-600:])')"
+cp "$T/loops.orig" "$T/cos/loops.md"
+
 echo "== harness rules (.claude/rules/harness.md, loaded by Claude Code itself)"
 H="$SRC/.claude/rules/harness.md"
 grep -qx "@../../identity.md" "$H" && [ -f "$(dirname "$H")/../../identity.md" ] && ok "harness.md brings in identity.md, and the relative path resolves" || bad "harness.md does not load identity.md"
