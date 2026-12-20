@@ -3,8 +3,8 @@
 
 Claude Code accepts only an absolute path in `autoMemoryDirectory`, and that path differs on every
 machine, so it goes into .claude/settings.local.json (not committed), not into settings.json.
-Without it the model writes memories to ~/.claude/projects/<slug>/memory/, where the index hook
-never sees them. Safe to run again: other keys in settings.local.json are kept. A changed path also touches .claude/.restart-pending:
+Without it Claude Code loads its memory index from ~/.claude/projects/<slug>/memory/, so a session
+never sees what this repo's memory/ holds. Safe to run again: other keys in settings.local.json are kept. A changed path also touches .claude/.restart-pending:
 the start hook warns in any Claude Code process that started before it.
 
   python3 scripts/setup.py
@@ -32,4 +32,4 @@ with open(LOCAL, "w", encoding="utf-8") as f:
     json.dump(d, f, indent=2, ensure_ascii=False)
     f.write("\n")
 print(f"setup: autoMemoryDirectory = {mem}" + ("" if old in (None, mem) else f" (was {old})"))
-print("setup: restart Claude Code in this folder for it to take effect")
+print("setup: Claude Code sessions started from now on use it; one already running needs a restart (/clear is not enough)")

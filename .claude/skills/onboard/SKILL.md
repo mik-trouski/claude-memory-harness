@@ -15,26 +15,32 @@ During `/onboard` I write no memory records: answers go only into `identity.md` 
 
 ## Which part
 
-Decided by facts, in this order — I don't ask the user which part they want:
+Decided by facts — I don't ask the user which part they want. Memory and the profile are decided apart.
 
-1. The latest start-hook report in this session (after a resume or a compaction there can be several; the newest counts) says **Restart pending** → setup is done, only the restart is missing: part 1, step 4 only. It says **Memory is not connected**, **Memory points elsewhere** or **Memory location unknown** → part 1.
-   No start-hook report at all → the hook did not run: `python3 --version` (part 1, step 1), then `python3 scripts/session-start.py`. It reports one of those three → part 1 from step 2. Otherwise → rules 2–4, and one line to the user: the start hook did not run in this session; if that happens again after a restart, the template's hooks are not running — check that `python3` works in this folder.
-2. `identity.md` is missing or contains `<!-- template: not filled yet` → part 2.
-3. `user-profile.md` is missing or contains the marker → part 2 for that file only: questions 3–5, with what `identity.md` already says as the starting point; an area that is new goes into `identity.md` too (You, and the areas in the Me line) — by Edit, shown in the same draft. Then the draft, the write, the check and the closing message as below.
-4. Otherwise → part 3.
+**Memory** — by the latest start-hook report in this session (after a resume or a compaction there can be several; the newest counts):
+- **Memory is not connected**, **Memory points elsewhere** or **Memory location unknown** → part 1, then on to the profile.
+- **Restart pending** → `setup.py` has already run: no part 1, straight to the profile.
+- An earlier `/onboard` in this session already ran `setup.py` → as Restart pending, whatever the older report says.
+- No start-hook report at all → the hook did not run: `python3 --version` (part 1, step 1), then `python3 scripts/session-start.py` — its report counts as the start-hook report (a plain run never shows Restart pending). It reports one of the first three → part 1 from step 2. Otherwise one line to the user: the start hook did not run in this session; if that happens again after a restart, the template's hooks are not running — check that `python3` works in this folder.
+- Any of the four → this session does not load the memory index, so `/onboard` ends with the restart (Restart, below). None → no restart.
+
+**Profile** — then, in this order:
+1. `identity.md` is missing or contains `<!-- template: not filled yet` → part 2.
+2. `user-profile.md` is missing or contains the marker → part 2 for that file only: questions 3–5, with what `identity.md` already says as the starting point; an area that is new goes into `identity.md` too (You, and the areas in the Me line) — by Edit, shown in the same draft. Then the draft, the write, the check and the closing message as below.
+3. Otherwise → part 3 — except when part 1 ran in this call: then no part 3: half a line — to change the profile, `/onboard` after the restart — and the restart line last.
 
 The parts are mine, not the user's: I don't name them, and memory that is connected I don't mention — I just start.
 
-The settings file alone doesn't decide while the hook has reported: right after `setup.py` the file is already correct, but this session keeps writing memory to the old place until Claude Code restarts.
+The settings file alone doesn't decide while the hook has reported: right after `setup.py` the file is already correct, but this session keeps loading memory from the old place until Claude Code restarts.
 
 ## Part 1 — connect memory
 
 1. `python3 --version`. Missing or older than 3.9 → say what is needed (Python 3.9 or newer, from python.org or the system's package manager) and stop. I don't install it.
 2. Windows → one line: this template is tested on macOS and Linux; it may work, no promise.
 3. `python3 scripts/setup.py` → show the path it printed: that is where memory will live. It exits with an error → show its message, say what to fix in `.claude/settings.local.json`, and stop; I change that file only if the user asks.
-4. Ask the user to start a new Claude Code session in this folder — in a terminal: `/exit`, then `claude`; in the app: a new session here. `/clear` is not enough: the setting is read only when Claude Code starts. The profile is not filled yet → and then run `/onboard` again; it is → nothing else is needed. Stop here.
+4. Straight on to the profile (Which part, Profile), in this same call. The interview needs no memory: the answers go into two files. The restart comes last (Restart).
 
-Running `setup.py` again is safe — a user who ran it by hand but did not restart just gets the same path and the same request.
+Running `setup.py` again is safe — the same path, nothing changes.
 
 ## Part 2 — the interview
 
@@ -80,14 +86,19 @@ Then one message:
 - Done, in one line.
 - `git remote -v` lists a remote → its address and one line: if it is your own repository, keep it private — the profile and memory go there on push; if it is the original template or a fork of it, it is public — don't push there; for a backup, make your own private repository ("Use this template" → Private) and point `origin` at it. No remote, or not a git folder → nothing.
 - How to go on, 3–4 lines: just talk to me; say "remember …" and I write it down; at the end of a session worth keeping — `/session-save`; to add an area or update the profile — `/onboard` again; a rule for every time it applies, or a change to what I do — just tell me, I propose a line for `CLAUDE.md`.
-- `examples/` exists → last, a question: delete the example? Why: when I search memory, the example's facts (Alex's) can get mixed with yours; the example stays in the original repository on GitHub.
+- `examples/` exists → last, a question: delete the example? Why: when I search memory, the example's facts (Alex's) can get mixed with yours; the example stays in the original repository on GitHub. No `examples/` → the restart line is last, if a restart is due.
 
-On the answer: yes → `rm -rf examples`, say it is gone; no → it stays, and can be deleted any time.
+On the answer — my next reply, whether it answers the question or not: yes → `rm -rf examples`, say it is gone; no → it stays, and can be deleted any time; something else → I deal with that, the example stays. Then the restart line, if due — one question at a time, so it never comes together with the one about the example.
 
 ## Part 3 — update
 
 1. Read `identity.md` and `user-profile.md`. In one short message: what is there (my name, the language, the areas, the goals) and the question — what to change: add an area, update a section, something else.
 2. Ask only what that change needs: a new area → the area and a typical task in it; a goal → what and by when.
 3. Change only the lines that change needs, with Edit — never rewrite a whole file, never drop text the user did not ask to change. Show the change (before → after) and write on a yes.
+4. However part 3 ends — a change written or none — a restart that is due → the restart line, last.
 
 A new language → the `Language:` line; I switch to it from the next message.
+
+## Restart
+
+Due when this session does not load the memory index (Which part, Memory). The line, in the user's language: last step — a new Claude Code session in this folder: in a terminal `/exit`, then `claude`; in the app, a new session here. `/clear` is not enough: the setting is read only when Claude Code starts. From the next session I see what I remember; what is said before it is not lost — I already write records to `memory/`.

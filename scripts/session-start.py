@@ -3,7 +3,8 @@
 
 Prints, and Claude Code adds to the session context:
   0. a warning first, if auto-memory does not point at this repo's memory/ (setup.py never run,
-     or the folder was moved) — otherwise memories silently go to ~/.claude/projects/…;
+     or the folder was moved) — otherwise Claude Code loads its memory index from ~/.claude/projects/…
+     and a session never sees what this repo remembers;
      or setup.py ran after this Claude Code process started (cleared or compacted, not restarted);
      and if identity.md is still the empty template (onboarding not done);
   1. memory health — rebuilds the index (picks up writes the reindex hook never saw: Bash, pointers
@@ -60,10 +61,10 @@ def claude_started():
     return None
 
 
-def restart_pending():
+def restart_pending(profile_empty):
     """→ warning lines when setup.py changed the memory path after this Claude Code process started.
     Claude Code reads the setting only when it starts, so such a process — after /clear or a compaction too — still
-    writes memory to the old place, though the settings file is already right (memory_location() sees no problem).
+    loads memory from the old place, though the settings file is already right (memory_location() sees no problem).
     Compared by time, not cleared on start: a --resume is a new process, and two sessions may run at once.
     Process not found (no `ps`, another launcher) → no warning, as before the mark."""
     try:
@@ -73,14 +74,15 @@ def restart_pending():
         return []
     if started is None or mark < started + 1:  # lstart has whole seconds: within that second, give the benefit of the doubt
         return []
-    return ["## ⚠️ Restart pending", "- setup.py set the memory path after this Claude Code process started: memories still go to ~/.claude/projects/… until a restart.",
-            "- Tell the user before anything else: start a new Claude Code session in this folder (in a terminal: /exit, then claude); /clear is not enough."]
+    return ["## ⚠️ Restart pending", "- setup.py set the memory path after this Claude Code process started: this session does not load this repo's memory index until a restart; records I write still go to memory/.",
+            "- Tell the user: memory connects in a new Claude Code session in this folder (in a terminal: /exit, then claude); /clear is not enough."
+            + (" /onboard need not wait for it." if profile_empty else "")]
 
 
 def memory_location():
     """→ warning lines when autoMemoryDirectory is missing or points elsewhere; [] when it is right."""
     want = os.path.realpath(os.path.join(ROOT, "memory"))
-    fix = "Tell the user before anything else: memories will not reach this repo until it is connected — `/onboard` does that (setup.py, then a restart)."
+    fix = "Tell the user before anything else: until memory is connected, a session does not see what is remembered — `/onboard` connects it (setup.py; a restart at the end)."
     try:
         d = json.load(open(os.path.join(ROOT, ".claude", "settings.local.json"), encoding="utf-8"))
         if not isinstance(d, dict):
@@ -91,7 +93,7 @@ def memory_location():
     except (OSError, ValueError) as e:  # JSONDecodeError is a ValueError
         return ["## ⚠️ Memory location unknown", f"- .claude/settings.local.json cannot be read ({e}).", f"- {fix}"]
     if not got:
-        return ["## ⚠️ Memory is not connected", "- autoMemoryDirectory is not set: memories go to ~/.claude/projects/…, outside this repo.", f"- {fix}"]
+        return ["## ⚠️ Memory is not connected", "- autoMemoryDirectory is not set: Claude Code loads its memory index from ~/.claude/projects/…, not from this repo's memory/.", f"- {fix}"]
     if os.path.realpath(os.path.expanduser(got)) != want:
         return ["## ⚠️ Memory points elsewhere", f"- autoMemoryDirectory is {got}, this repo's memory is {want} (folder moved or copied?).", f"- {fix}"]
     return []
@@ -163,8 +165,9 @@ def due_loops():
 
 def main():
     location = memory_location()
-    pending = [] if location or "--hook" not in sys.argv else restart_pending()  # a plain run is not the session
-    where, profile = location or pending, profile_state()
+    profile = profile_state()
+    pending = [] if location or "--hook" not in sys.argv else restart_pending(bool(profile))  # a plain run is not the session
+    where = location or pending
     out = [f"# Session start · {TODAY.isoformat()}", ""] + (where + [""] if where else []) + (profile + [""] if profile else []) \
         + ["## Memory"] + memory_health()
     got = due_loops()
@@ -183,10 +186,10 @@ def main():
     # As a hook: the text goes to the model as context. A setup warning also goes straight to the user
     # (systemMessage): a live run showed the model may answer the question and never mention it.
     res = {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
-    notes = []  # both, setup first: onboarding needs connected memory
+    notes = []  # both, setup first: /onboard connects memory, then fills the profile
     if pending:  # setup is done, only the restart is missing
         notes.append("⚠️ Restart pending: memory connects only in a new Claude Code session in this folder (/clear is not enough)"
-                     + (", then run /onboard." if profile else "."))
+                     + ("; profile not filled — run /onboard." if profile else "."))
     elif where:  # /onboard connects memory first, then fills the profile: one command for the user
         notes.append("⚠️ " + where[0].lstrip("# ⚠️") + (", profile not filled" if profile else "") + " — run /onboard.")
     elif profile:

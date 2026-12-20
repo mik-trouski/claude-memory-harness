@@ -359,6 +359,8 @@ out=$("$PY" "$T/scripts/setup.py" 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "
 echo "== memory location warning at session start"
 fresh
 start | grep -q "Memory is not connected" && ok "setup never run → warning" || bad "no warning without setup"
+out=$(start); echo "$out" | grep -q "memory index" && ! echo "$out" | grep -q -i "outside this repo\|memories go to\|reach this repo" \
+  && ok "not connected → says the memory index is not loaded, not that records go elsewhere (measured: they land in memory/)" || bad "not-connected wording: $out"
 "$PY" "$T/scripts/setup.py" >/dev/null
 ! start | grep -q "⚠️ Memory" && ok "after setup → no warning" || bad "warning after setup: $(start | head -5)"
 OLD=$T; fresh; cp "$OLD/.claude/settings.local.json" "$T/.claude/"
@@ -387,10 +389,10 @@ js() { "$PY" -c "import json,sys;d=json.load(sys.stdin);c=d['hookSpecificOutput'
 "$PY" "$T/scripts/setup.py" >/dev/null
 [ -f "$M" ] && ok "setup.py changed the path → restart mark" || bad "no restart mark after setup"
 MT=$("$PY" -c "import os,sys;print(int(os.path.getmtime(sys.argv[1])))" "$M")
-hs $((MT-60)) | js "assert 'Restart pending' in c and 'Memory is not connected' not in c and '/clear is not enough' in m and 'then run /onboard' in m and 'setup.py' not in m" \
-  && ok "Claude Code started before the mark (/clear, compaction) → 'Restart pending', a new session, then /onboard (profile empty)" || bad "pending: $(hs $((MT-60)))"
+hs $((MT-60)) | js "assert 'Restart pending' in c and 'Memory is not connected' not in c and '/clear is not enough' in m and 'run /onboard' in m and 'then run' not in m and 'setup.py' not in m and 'memory index' in c and 'still go to memory/' in c and 'need not wait' in c and 'before anything else' not in c.split('## ⚠️ Profile')[0]" \
+  && ok "Claude Code started before the mark (/clear, compaction) → 'Restart pending': a new session; /onboard need not wait (profile empty)" || bad "pending: $(hs $((MT-60)))"
 printf '# Who I am\n\n## Me — the assistant\nJuno.\n' > "$T/identity.md"
-hs $((MT-60)) | js "assert 'Restart pending' in c and '/onboard' not in m" && ok "Restart pending, profile filled → a new session only, no /onboard" || bad "pending filled: $(hs $((MT-60)))"
+hs $((MT-60)) | js "assert 'Restart pending' in c and '/onboard' not in m and '/onboard' not in c.split('## Memory')[0]" && ok "Restart pending, profile filled → a new session only, no /onboard" || bad "pending filled: $(hs $((MT-60)))"
 rm "$T/identity.md"
 hs $((MT+5)) | js "assert 'Session start' in c and 'Restart pending' not in c" \
   && ok "started after the mark (a restart, a --resume, another session) → clean" || bad "after restart warned: $(hs $((MT+5)))"
