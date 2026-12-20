@@ -1,5 +1,9 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(python3 scripts/memory-index.py:*)",
+      "Bash(python3 scripts/session-start.py:*)"
+    ],
     "ask": [
       "Edit(/CLAUDE.md)",
       "Edit(/CLAUDE.local.md)",

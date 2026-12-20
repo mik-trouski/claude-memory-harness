@@ -13,4 +13,4 @@ Billing moves from MongoDB to Postgres. Decision (2026-11-10): dual writes first
 
 **Why:** a one-shot migration of 4 years of invoices had no rollback path.
 
-**How to apply:** any billing change writes to both stores until cut-over. Rule: [[feedback_tests-before-refactor]]. Job results: [[reference_diff-job-dashboard]].
+**How to apply:** my reading: any billing change writes to both stores until cut-over. Rule: [[feedback_tests-before-refactor]]. Job results: [[reference_diff-job-dashboard]].

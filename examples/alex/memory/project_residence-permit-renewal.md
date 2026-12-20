@@ -14,3 +14,5 @@ The residence permit expires on 2027-03-20. Renewal needs a booked appointment; 
 Documents: passport, current permit, the lease ([[episodic_2026-12-05_landlord-email]]), last year's tax return ([[reference_financas-portal]]), proof of income.
 
 **Decision (2026-12-03):** book the first slot in January, have the documents scanned by then. Reminder — loop `permit-booking`.
+
+**Why:** not given

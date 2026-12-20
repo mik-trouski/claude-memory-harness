@@ -393,12 +393,8 @@ printf '{"permissions":{"allow":["Bash(ls)"]}}' > "$T/.claude/settings.local.jso
 "$PY" -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['autoMemoryDirectory']==sys.argv[2] and d['permissions']" \
   "$T/.claude/settings.local.json" "$T/memory" 2>/dev/null && ok "absolute memory path written, other keys kept" || bad "setup.py: $(cat "$T/.claude/settings.local.json")"
 "$PY" "$T/scripts/setup.py" >/dev/null
-"$PY" -c "import json,sys;a=json.load(open(sys.argv[1]))['permissions']['allow'];assert a.count('Bash(python3 scripts/memory-index.py:*)')==1 and a.count('Bash(python3 scripts/session-start.py:*)')==1 and 'Bash(ls)' in a" \
-  "$T/.claude/settings.local.json" 2>/dev/null && ok "setup allows the template's two scripts, once, keeping the user's rules" || bad "setup allow: $(cat "$T/.claude/settings.local.json")"
-printf '{"permissions":[]}' > "$T/.claude/settings.local.json"
-out=$("$PY" "$T/scripts/setup.py" 2>&1); [ $? -eq 0 ] && echo "$out" | grep -q "not a list" \
-  && "$PY" -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['permissions']==[] and d['autoMemoryDirectory']" "$T/.claude/settings.local.json" 2>/dev/null \
-  && ok "permissions of another shape → kept as is, said so, path still written" || bad "setup on permissions []: $out"
+"$PY" -c "import json,sys;d=json.load(open(sys.argv[1]));assert d['permissions']=={'allow':['Bash(ls)']}" \
+  "$T/.claude/settings.local.json" 2>/dev/null && ok "setup run twice leaves the user's permissions as they were" || bad "setup touched permissions: $(cat "$T/.claude/settings.local.json")"
 echo '[]' > "$T/.claude/settings.local.json"
 out=$("$PY" "$T/scripts/setup.py" 2>&1); [ $? -ne 0 ] && echo "$out" | grep -q "not a JSON object" && [ "$(cat "$T/.claude/settings.local.json")" = "[]" ] \
   && ok "settings.local.json not an object → refuses, file untouched" || bad "setup on []: $out"
@@ -704,11 +700,14 @@ rm "$M"; mg Write "$(j file_path "$M" content "# Memory
 notes")" | grep -q '"ask"' && ok "MEMORY.md does not exist yet: a Write with prose → ask" || bad "fresh MEMORY.md allowed"
 
 echo "== settings"
-"$PY" - "$SRC/.claude/settings.json" <<'PY' && ok "settings: ask rules and both guards are wired" || bad "settings changed: ask rules or guards missing"
+"$PY" - "$SRC/.claude/settings.json" <<'PY' && ok "settings: allow, ask rules and both guards are wired" || bad "settings changed: ask rules or guards missing"
 import json,sys
 s=json.load(open(sys.argv[1])); ask=set(s["permissions"]["ask"])
 need={"Edit(/CLAUDE.md)","Edit(/CLAUDE.local.md)","Edit(/identity.md)","Edit(/user-profile.md)","Edit(/memory/rules.toml)","Edit(/.claude/**)","Edit(/scripts/**)",
-      "Edit(**/scripts/memory-index.py)","Edit(**/scripts/session-start.py)"}  # allowed to run by setup.py: a look-alike elsewhere must not be written silently
+      "Edit(**/scripts/memory-index.py)","Edit(**/scripts/session-start.py)"}  # allowed to run below: a look-alike elsewhere must not be written silently
+# the two scripts run without a prompt: shared allow works once the folder is trusted (measured 20.12, interactive); not in claude -p
+# accepted risk: the rule matches the command text, so a scripts/memory-index.py in another current folder (a nested clone) also runs unasked
+assert s["permissions"]["allow"]==["Bash(python3 scripts/memory-index.py:*)","Bash(python3 scripts/session-start.py:*)"], s["permissions"].get("allow")
 assert "Bash(rm:*)" not in ask, "rm is judged by guard-bash (paths), a prefix rule would ask for every rm"
 assert need <= ask, need-ask
 cmds=" ".join(h["command"] for g in s["hooks"]["PreToolUse"] for h in g["hooks"])

@@ -14,4 +14,4 @@ Before refactoring a module, run its tests and show they pass. Refactor only on 
 
 **Why:** Alex lost a day in October untangling a refactor that started on a red suite — nobody could tell which failures were old.
 
-**How to apply:** Name the test command and its result before the first edit. Red suite → stop and ask. See [[project_billing-migration]].
+**How to apply:** my reading: Name the test command and its result before the first edit. Red suite → stop and ask. See [[project_billing-migration]].

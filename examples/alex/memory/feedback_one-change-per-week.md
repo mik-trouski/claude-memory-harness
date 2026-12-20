@@ -13,4 +13,4 @@ When the training plan changes, one thing changes per week: distance, pace or th
 
 **Why:** in October Alex raised distance and pace in the same week and spent ten days with a sore knee.
 
-**How to apply:** every weekly adjustment of the plan, see [[episodic_2026-12-08_half-marathon-plan]].
+**How to apply:** my reading: every weekly adjustment of the plan, see [[episodic_2026-12-08_half-marathon-plan]].

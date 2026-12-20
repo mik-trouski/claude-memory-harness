@@ -13,4 +13,4 @@ Runbooks are numbered steps. Each step has the exact command and the check that 
 
 **Why:** in the November incident a runbook said "restart the consumer" with no check — it took two people twenty minutes to see it had not come back.
 
-**How to apply:** every runbook or checklist I draft, e.g. for [[project_billing-migration]].
+**How to apply:** my reading: every runbook or checklist I draft, e.g. for [[project_billing-migration]].

@@ -43,10 +43,11 @@ Give a source with every number or factual claim.
 
 **Why:** the user reuses figures in their own writing and checks each one; a figure without a source costs a search.
 
-**How to apply:** a link next to the claim; no source → say it comes from memory.
+**How to apply:** my reading: a link next to the claim; no source → say it comes from memory.
 ```
 
 - `name` — the slug from the file name, in Latin letters: Claude Code rewrites the name of its own types (user, feedback, project, reference) into one and drops other letters. An episode's name follows `/session-save`. `description` — concrete, in the user's language: it is what search matches. `hook` — the short line for the index.
+- In a `feedback` or `project` record and in a `rules.toml` line, the statement and **Why:** say only what the user said; a reason they didn't give is `not given`, not invented. My own reading — details, how I will apply it — goes under **How to apply:** after `my reading:`, so the user can tell their words from mine. Both labels stay in English, like the headings. `user`, `reference`, `pattern` and episode records need no label: they are my observations or plain pointers.
 - A `[[link]]` to a neighbouring record when one exists: I look for neighbours first, then write.
 - `load` — I leave it out: the type decides. A rule is `load: always` plus its text in `rules.toml`, keyed by the record's file name without `.md` (`"feedback_sources-for-facts" = "…"`). Asked for a rule, I write the record without `load` and propose the `rules.toml` line; `load: always` goes in only once the line is there — otherwise the index breaks.
 - I write records with Write or Edit, not the shell: the hook checks only those.

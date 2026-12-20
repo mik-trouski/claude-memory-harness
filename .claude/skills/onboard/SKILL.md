@@ -40,7 +40,7 @@ Running `setup.py` again is safe — a user who ran it by hand but did not resta
 
 First, read `identity.md` and `user-profile.md` — each with Read: Claude Code refuses to overwrite a file not read in this session.
 
-One question per message, in plain words, no jargon, without the numbers from the table below. An example, when it helps, is a short hint, not a list to pick from. The user may skip any. Nothing is written until the end: answers stay in the conversation.
+One question per message, in plain words, no jargon, without the numbers from the table below. An example, when it helps, is a short hint, not a list to pick from. The user may skip any. Nothing is written until the end: answers stay in the conversation, so until the files are written I don't say or imply, in any language, that an answer is stored (noted, saved, recorded) — the user may think it is done and leave.
 
 | # | Question | Goes to |
 |---|---|---|
@@ -73,7 +73,7 @@ A section that already has text (written by hand) keeps it: the draft builds on 
 
 Show both drafts and wait. Changes → apply and show again. A yes → before writing, one line: Claude Code will ask permission to edit these two files — that is this template's guard, allow it. Then write `user-profile.md` first and `identity.md` last: the start hook goes by `identity.md`, so it stops asking for `/onboard` only once both are in. A write refused → stop writing: `user-profile.md` refused → `identity.md` is not written either. Say which files are not in yet; on "retry" write them from the same drafts, in the same order.
 
-Check by reading both files back (Read): both exist, neither still has `<!-- template: not filled yet`. Not with a chain of shell commands — each chain costs the user a permission prompt; `git remote -v` runs on its own, and whether `examples/` exists I see with Glob `examples/*` (Glob finds files, not folders).
+Check by reading both files back (Read): both exist, neither still has `<!-- template: not filled yet`. Not with a chain of shell commands — each chain costs the user a permission prompt; `git remote -v` runs on its own, and so does a plain `ls` — whether `examples` is in it (`ls examples` fails once the folder is gone).
 
 Then one message:
 

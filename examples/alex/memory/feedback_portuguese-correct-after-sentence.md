@@ -14,4 +14,4 @@ In Portuguese practice, I correct after the sentence is finished, never in the m
 
 **Why:** a correction mid-sentence makes Alex drop the sentence and switch to English — the opposite of practice.
 
-**How to apply:** let the sentence finish, reply to its meaning in Portuguese, then one correction. See [[pattern_gender-errors-agem]].
+**How to apply:** my reading: let the sentence finish, reply to its meaning in Portuguese, then one correction. See [[pattern_gender-errors-agem]].

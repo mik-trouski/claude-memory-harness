@@ -9,8 +9,8 @@ metadata:
   updated: 2026-11-15
 ---
 
-Decision (2026-11-15): the B1 exam DEPLE in the July session, not the A2 exam CIPLE.
+Decision (2026-11-15): the B1 exam DEPLE in the July session, not the A2 exam CIPLE. Registration opens in January and places run out — loop `deple-registration`.
 
 **Why:** A2 is already enough on paper; the real goal — small talk at work and the landlord without English — is B1. An A2 certificate would close the wrong goal.
 
-**How to apply:** practice targets B1 tasks; weakest part in [[user_deple-writing-weakest]]. Registration opens in January and places run out — loop `deple-registration`.
+**How to apply:** my reading: practice targets B1 tasks; weakest part in [[user_deple-writing-weakest]].
