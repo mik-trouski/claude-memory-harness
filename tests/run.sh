@@ -594,14 +594,16 @@ cp -R "$SRC/.claude/settings.json" "$T/.claude/"; echo "# p" > "$T/CLAUDE.md"; m
 wp() { echo "{\"hook_event_name\":\"$1\",\"tool_use_id\":\"$2\"}" | TMPDIR="$T/tmp" HARNESS_GUARD_STRICT=1 CLAUDE_PROJECT_DIR="$T" "$PY" "$T/.claude/hooks/watch-protected.py"; }
 wp PreToolUse c1; echo x >> "$T/CLAUDE.md"; sed -i.bak 's/import/import /' "$T/scripts/setup.py" && rm "$T/scripts/setup.py.bak"
 out=$(wp PostToolUse c1)
-echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessage'];c=d['hookSpecificOutput']['additionalContext'];assert 'CLAUDE.md' in m and 'scripts/setup.py' in m and 'git diff' in m and 'git checkout' in c" 2>/dev/null \
+echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessage'];c=d['hookSpecificOutput']['additionalContext'];assert '\`git diff -- CLAUDE.md scripts/setup.py\`' in m and 'git checkout' in c and 'let them decide' in c" 2>/dev/null \
   && ok "CLAUDE.md and a script changed in the shell → user notice + note to the model" || bad "watch: $out"
 wp PreToolUse c1f; echo y >> "$T/CLAUDE.md"
 out=$(wp PostToolUseFailure c1f); echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);assert d['hookSpecificOutput']['hookEventName']=='PostToolUseFailure' and 'CLAUDE.md' in d['systemMessage']" 2>/dev/null \
   && ok "a failing command that changed CLAUDE.md → still reported (PostToolUseFailure)" || bad "failure not watched: $out"
 mkdir -p "$T/.claude/rules"; echo r > "$T/.claude/rules/harness.md"; wp PreToolUse c1h; echo z >> "$T/.claude/rules/harness.md"
 out=$(wp PostToolUse c1h); echo "$out" | grep -q "rules/harness.md" && ok "the harness rules changed in the shell → reported" || bad "harness rules not watched: $out"
-"$PY" "$T/scripts/setup.py" >/dev/null
+[ -e "$T/.claude/settings.local.json" ] && bad "fixture: settings.local.json exists before the first setup.py"
+wp PreToolUse c1s; "$PY" "$T/scripts/setup.py" >/dev/null
+out=$(wp PostToolUse c1s) && [ -z "$out" ] && ok "first setup.py creates settings.local.json with the path only → silent" || bad "watch alarm on first setup: $out"
 wp PreToolUse c2; echo note > "$T/memory/user_n.md"
 "$PY" - "$T/.claude/settings.local.json" <<'PY'
 import json,sys
@@ -610,16 +612,31 @@ json.dump(d,open(sys.argv[1],"w"))
 PY
 mkdir -p "$T/scripts/__pycache__" "$T/scripts/node_modules/x" "$T/.claude/worktrees/w1"
 echo b > "$T/scripts/__pycache__/x.pyc"; echo m > "$T/scripts/node_modules/x/i.js"; echo w > "$T/.claude/worktrees/w1/CLAUDE.md"
-[ -z "$(wp PostToolUse c2)" ] && ok "memory records, setup.py's path, 'don't ask again', caches, worktrees → silent" || bad "watch false alarm: $(wp PostToolUse c2)"
+out=$(wp PostToolUse c2) && [ -z "$out" ] && ok "memory records, setup.py's path, 'don't ask again', caches, worktrees → silent" || bad "watch false alarm: $out"
 wp PreToolUse c2b
 "$PY" - "$T/.claude/settings.local.json" <<'PY'
 import json,sys
 d=json.load(open(sys.argv[1])); d["disableAllHooks"]=True; json.dump(d,open(sys.argv[1],"w"))
 PY
 wp PostToolUse c2b | grep -q "settings.local.json" && ok "settings.local.json: disableAllHooks → reported" || bad "local settings change missed"
+rm "$T/.claude/settings.local.json"; wp PreToolUse c2c; echo '{"disableAllHooks":true}' > "$T/.claude/settings.local.json"
+out=$(wp PostToolUse c2c); echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessage'];assert '\`.claude/settings.local.json\` is not in git' in m and 'git diff' not in m and 'git status' not in m" 2>/dev/null \
+  && ok "settings.local.json created with disableAllHooks → reported, no git advice for it" || bad "new local settings: $out"
+rm "$T/.claude/settings.local.json"; "$PY" "$T/scripts/setup.py" >/dev/null
+wp PreToolUse c2d; rm "$T/.claude/settings.local.json"
+out=$(wp PostToolUse c2d) && [ -z "$out" ] && ok "settings.local.json with the path only deleted → silent" || bad "path-only delete: $out"
+echo '{"hooks":{}}' > "$T/.claude/settings.local.json"; wp PreToolUse c2e; rm "$T/.claude/settings.local.json"
+out=$(wp PostToolUse c2e); echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessage'];c=d['hookSpecificOutput']['additionalContext'];assert 'was deleted' in m and 'check it' not in m" 2>/dev/null \
+  && ok "settings.local.json with hooks deleted → reported as deleted, old content not kept" || bad "local settings delete: $out"
+wp PreToolUse c2f; echo '{broken' > "$T/.claude/settings.local.json"
+out=$(wp PostToolUse c2f); echo "$out" | grep -q "settings.local.json" && ok "settings.local.json created as broken JSON → reported" || bad "broken local settings: $out"
+rm "$T/.claude/settings.local.json"; "$PY" "$T/scripts/setup.py" >/dev/null
 wp PreToolUse c3; echo new > "$T/identity.md"; rm "$T/.claude/hooks/memory-reindex.py"
-out=$(wp PostToolUse c3); echo "$out" | grep -q "identity.md" && echo "$out" | grep -q "memory-reindex.py" \
+out=$(wp PostToolUse c3); echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessage'];c=d['hookSpecificOutput']['additionalContext'];assert 'identity.md' in m and 'memory-reindex.py' in m" 2>/dev/null \
   && ok "a protected file created or deleted → reported" || bad "watch create/delete: $out"
+wp PreToolUse c3n; mkdir -p "$T/.claude/skills/new"; echo s > "$T/.claude/skills/new/SKILL.md"
+out=$(wp PostToolUse c3n); echo "$out" | "$PY" -c "import json,sys;d=json.load(sys.stdin);m=d['systemMessage'];c=d['hookSpecificOutput']['additionalContext'];assert '.claude/skills/new/SKILL.md' in m and '.claude/skills,' not in m and '\`git status\`' in m " 2>/dev/null \
+  && ok "a new file in .claude/skills → git status in the notice, the folder itself not listed" || bad "new skill file: $out"
 if [ -z "$ROOT_USER" ]; then
   mkdir -p "$T/.claude/skills/locked"; chmod 000 "$T/.claude/skills/locked"
   wp PreToolUse c3u; echo z >> "$T/CLAUDE.md"
