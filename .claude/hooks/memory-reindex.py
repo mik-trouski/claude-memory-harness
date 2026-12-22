@@ -27,8 +27,10 @@ r = subprocess.run([sys.executable, os.path.join(root, "scripts", "memory-index.
                    capture_output=True, text=True, env={**os.environ, "HARNESS_ROOT": root})
 out = r.stdout.splitlines() + r.stderr.splitlines()
 # Only problems the model can fix in the file it just wrote — matched exactly, not by substring
-# (user_x.md must not be blamed for user_x2.md). MEMORY.md problems belong to whoever edited it.
-mine = [l for l in out if l.strip().startswith(f"❌ {rel}:")]
+# (user_x.md must not be blamed for user_x2.md). MEMORY.md problems belong to whoever edited it,
+# except a lost marker: it is repaired by this very rebuild, whoever lost it.
+# Compared in lower case: where the file system ignores it (macOS), the name on disk may differ from the written one.
+mine = [l for l in out if l.strip().lower().startswith((f"❌ {rel}:".lower(), "❌ memory.md: auto:"))]
 if rel == "MEMORY.md":
     mine = [l for l in out if l.strip().startswith("❌ MEMORY.md")]
 # exit 3 from the crash handler, or no status line at all (died before it could print one: SyntaxError, import)

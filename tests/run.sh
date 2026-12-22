@@ -180,6 +180,25 @@ out=$(idx 2>&1); [ $? -eq 0 ] && [ -f "$T/memory/hub-and-spoke.md" ] && grep -q 
 rm "$T/memory/episodic_"*.md; idx >/dev/null 2>&1
 [ ! -f "$T/memory/hub-episodic.md" ] && ok "hub of a type with no records left is removed" || bad "stale hub kept"
 
+echo "== a record under the name of a generated hub"
+for f in hub-feedback.md hub-pattern.md; do for kind in record plain; do  # feedback has records, pattern has none: overwritten in one case, deleted in the other
+  fresh
+  rm -f "$T"/memory/pattern_*.md; idx >/dev/null 2>&1
+  rec "$f" project d "" "my own text"; [ $kind = plain ] && printf '# My notes\nmy own text\n' > "$T/memory/$f"
+  err=$(hook "$T/memory/$f" 2>&1); code=$?
+  [ $code -eq 2 ] && echo "$err" | grep -q "❌ $f: this name belongs to a generated hub" && ok "$f, $kind: the hook asks to rename it" || bad "$f, $kind: hook $code $err"
+  grep -q "my own text" "$T/memory/$f" 2>/dev/null && ok "$f, $kind: the text is neither overwritten nor deleted" || bad "$f, $kind: the text is gone"
+  out=$(idx --check 2>&1)
+  echo "$out" | grep -q "❌ $f: this name belongs" && ! echo "$out" | grep -q -E "$f is out of date|$f — hub of a type" && ok "$f, $kind: --check names it once, not as a stale hub" || bad "$f, $kind: $out"
+done; done
+fresh
+rm "$T/memory/hub-user.md" 2>/dev/null; printf '# My notes\nmy own text\n' > "$T/memory/Hub-User.md"; rec user_c.md user
+out=$(idx 2>&1); grep -q "my own text" "$T/memory/Hub-User.md" && echo "$out" | grep -q "❌ Hub-User.md:" && ok "Hub-User.md: kept and named, whether or not the file system tells case apart" || bad "case: $out"
+
+fresh
+rec user_c.md user; idx >/dev/null 2>&1; rec hub-user.md user d "" "my own text"
+err=$(hook "$T/memory/Hub-User.md" 2>&1); [ $? -eq 2 ] && echo "$err" | grep -q "❌ hub-user.md:" && ok "the hook matches the name whatever its case" || bad "hook case: $err"
+
 echo "== load: always is not used (rules live in CLAUDE.md)"
 fresh
 rec feedback_x.md feedback d "  load: always\n"
@@ -251,15 +270,56 @@ out=$(idx 2>&1); echo "$out" | grep -q "❌ MEMORY.md: pointer above the markers
   && ok "header is kept; a dead pointer in it is an error; URLs and code are not" || bad "header: $out"
 fresh
 grep -v "AUTO:END" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
-out=$(idx 2>&1); [ "$(grep -c "AUTO:START" "$T/memory/MEMORY.md")" = 1 ] && idx --check >/dev/null 2>&1 && echo "$out" | grep -q "❌ MEMORY.md: AUTO:END marker was missing" \
+out=$(idx 2>&1); [ "$(grep -c "AUTO:START" "$T/memory/MEMORY.md")" = 1 ] && rm "$T/memory/MEMORY.md.before-repair" && idx --check >/dev/null 2>&1 && echo "$out" | grep -q "❌ MEMORY.md: AUTO:END marker missing" \
   && ok "END marker lost → repaired, one generated block, error" || bad "lost END: $out"
 fresh
 grep -v "AUTO:END" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
-err=$(hook "$T/memory/MEMORY.md" 2>&1); [ $? -eq 2 ] && echo "$err" | grep -q "dropped" && ok "…and the hook tells the model its edit there was dropped" || bad "lost marker silent in hook: $err"
+err=$(hook "$T/memory/MEMORY.md" 2>&1); [ $? -eq 2 ] && echo "$err" | grep -q "as MEMORY.md.before-repair" && ok "…and the hook tells the model where the previous file is" || bad "lost marker silent in hook: $err"
 fresh
 printf 'My own header line.\n\n## Index of the house\n\n## Index\n\nmine\n\n## Notes\n' > "$T/m"; grep -v "AUTO:START" "$T/memory/MEMORY.md" >> "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
-out=$(idx 2>&1); [ "$(grep -c "^## Index$" "$T/memory/MEMORY.md")" = 2 ] && grep -q "## Notes" "$T/memory/MEMORY.md" && idx --check >/dev/null 2>&1 \
+out=$(idx 2>&1); [ "$(grep -c "^## Index$" "$T/memory/MEMORY.md")" = 2 ] && grep -q "## Notes" "$T/memory/MEMORY.md" && rm "$T/memory/MEMORY.md.before-repair" && idx --check >/dev/null 2>&1 \
   && ok "START marker lost → repaired, header kept" || bad "lost START: $out $(cat "$T/memory/MEMORY.md")"
+for lost in END START BOTH BROKEN NO-INDEX NO-RECENT; do  # NO-*: the marker went together with the heading next to it
+  fresh
+  "$PY" - "$T/memory/MEMORY.md" "$lost" <<'PYEOF'
+import re, sys
+p, lost = sys.argv[1:]
+s = open(p, encoding="utf-8").read()
+s = "My header.\n\n" + s + "\nmine 1\n\n## Index\n\nmine 2\n\n## Recent\n\nmine 3\n"
+if lost in ("END", "BOTH", "NO-RECENT"): s = s.replace("<!-- AUTO:END -->", "")
+if lost in ("START", "BOTH", "NO-INDEX"): s = re.sub(r"<!-- AUTO:START.*?-->\n", "", s)
+if lost == "NO-INDEX": s = s.replace("## Index\n", "", 1)
+if lost == "NO-RECENT": s = s.replace("## Recent\n", "", 1)
+if lost == "BROKEN": s = s.replace("AUTO:START — ", "AUTO:START - ")
+open(p, "w", encoding="utf-8").write(s)
+PYEOF
+  cp "$T/memory/MEMORY.md" "$T/before"
+  idx --check >/dev/null 2>&1; [ ! -f "$T/memory/MEMORY.md.before-repair" ] && cmp -s "$T/before" "$T/memory/MEMORY.md" && ok "marker lost ($lost): --check writes nothing" || bad "$lost: --check wrote"
+  for n in 1 2 3 4 5 6 7; do echo broken > "$T/memory/user_bad$n.md"; done  # a session start shows the first 6 problems only
+  rec user_other.md user; err=$(hook "$T/memory/user_other.md" 2>&1); code=$?
+  [ $code -eq 2 ] && echo "$err" | grep -q "marker missing" && ok "marker lost ($lost): told after a write to any record" || bad "$lost: hook $code $err"
+  cmp -s "$T/before" "$T/memory/MEMORY.md.before-repair" && ok "marker lost ($lost): the previous file is kept whole" || bad "$lost: no backup"
+  [ "$(grep -c "AUTO:" "$T/memory/MEMORY.md")" = 2 ] && [ "$(grep -c "^## Hubs" "$T/memory/MEMORY.md")" = 1 ] && grep -q "user_other" "$T/memory/MEMORY.md" \
+    && ok "marker lost ($lost): one block, rebuilt" || bad "$lost: $(cat "$T/memory/MEMORY.md")"
+  [ "$lost" = NO-INDEX ] || { grep -q "^My header" "$T/memory/MEMORY.md" && ok "marker lost ($lost): the header stays" || bad "$lost: $(cat "$T/memory/MEMORY.md")"; }
+  start 2>&1 | grep -q "MEMORY.md.before-repair: MEMORY.md as it was" && ok "marker lost ($lost): every session start names the backup, above other problems" || bad "$lost: $(start 2>&1)"
+done
+grep -v "AUTO:END" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"; idx >/dev/null 2>&1
+cmp -s "$T/before" "$T/memory/MEMORY.md.before-repair" && [ -f "$T/memory/MEMORY.md.before-repair-2" ] && ok "a second repair does not overwrite the first backup" || bad "backups: $(ls "$T/memory")"
+fresh
+grep -v "AUTO:END" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"; printf '\nprecious text\nnever remove <!-- AUTO:END --> by hand\n' >> "$T/memory/MEMORY.md"
+idx >/dev/null 2>&1; grep -q "precious text" "$T/memory/MEMORY.md.before-repair" 2>/dev/null && ok "a marker quoted in prose is not a marker: the lost one is noticed" || bad "quoted END: $(cat "$T/memory/MEMORY.md")"
+fresh
+rm -f "$T"/memory/*_*.md "$T"/memory/hub-*.md; idx >/dev/null 2>&1; grep -v "AUTO:" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
+idx 2>&1 | grep -q "marker missing" && [ "$(grep -c "^## Hubs" "$T/memory/MEMORY.md")" = 1 ] && ok "both markers lost with no records → repaired too" || bad "both lost, empty: $(cat "$T/memory/MEMORY.md")"
+fresh
+grep -v "AUTO:" "$T/memory/MEMORY.md" > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"; printf '\n## Index\n\nsee [mine](hub-user.md)\n' >> "$T/memory/MEMORY.md"
+idx >/dev/null 2>&1; [ "$(grep -c "^## Hubs" "$T/memory/MEMORY.md")" = 1 ] && ok "both markers lost, own Index below → the old block does not stay as a header" || bad "own Index below: $(cat "$T/memory/MEMORY.md")"
+fresh
+echo "from an editor" > "$T/memory/MEMORY.md.bak"; idx --check >/dev/null 2>&1 && ok "somebody's own MEMORY.md.bak is not taken for ours" || bad "foreign .bak: $(idx --check 2>&1)"
+fresh
+{ printf -- '---\ntags: x\n---\n\n'; cat "$T/memory/MEMORY.md"; } > "$T/m" && mv "$T/m" "$T/memory/MEMORY.md"
+rec user_fm.md user; hook "$T/memory/user_fm.md" >/dev/null 2>&1 && grep -q "user_fm.md" "$T/memory/MEMORY.md" && idx --check >/dev/null 2>&1 && ok "a header that starts with --- does not freeze the index" || bad "--- header: $(idx --check 2>&1)"
 fresh
 rec user_p.md user; hook "$T/memory/user_p.md" >/dev/null 2>&1
 printf -- '- [User p](user_p.md) — saved\n' >> "$T/memory/MEMORY.md"
