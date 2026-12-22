@@ -471,7 +471,7 @@ out=$(hook "$T/memory/user_h2.md" 2>/dev/null); [ $? -eq 0 ] && [ -z "$out" ] &&
 
 echo "== bash guard"
 gb() { "$PY" -c 'import json,sys;print(json.dumps({"cwd":sys.argv[2],"tool_input":{"command":sys.argv[1]}}))' "$1" "$SRC" \
-  | TMPDIR="${TMPDIR:-/tmp}" HARNESS_GUARD_STRICT=1 "$PY" "$SRC/.claude/hooks/guard-bash.py"; }
+  | TMPDIR="${TMPDIR:-/tmp}" CLAUDE_PROJECT_DIR="$SRC" HARNESS_GUARD_STRICT=1 "$PY" "$SRC/.claude/hooks/guard-bash.py"; }
 while IFS= read -r c; do c=$(printf '%b' "$c")
   gb "$c" | grep -q '"permissionDecision": "ask"' && ok "asks: $(echo "$c" | head -1)" || bad "bash guard missed: $c"
 done <<'CASES'
@@ -532,6 +532,102 @@ ls | xargs rm
 find memory -name x.md -delete
 find . -name '*.tmp' -exec rm {} +
 find . -name '*.tmp' -ok rm {} ';'
+trash memory/a.md
+/usr/bin/trash -v memory
+trash-put cos/loops.md
+gio trash identity.md
+ls memory | xargs trash
+find memory -name '*.md' -exec trash {} +
+xargs -I{} rm "$CLAUDE_PROJECT_DIR"/memory/{}
+cd /usr && ls | xargs -I{} rm "$CLAUDE_PROJECT_DIR"/memory/{}
+mv memory /tmp/x
+mv memory/a.md ~/.Trash/
+mv -f CLAUDE.md memory/a.md /tmp/
+mv -- memory/a.md /tmp/
+mv . /tmp/x
+mv memory ../
+mv memory/*.md /tmp/
+mv -t /tmp memory/a.md
+mv -ft /tmp memory/a.md
+mv -t/tmp memory/a.md
+mv --target-directory=/tmp memory/a.md
+mv --target-directory /tmp memory/a.md
+mv --target=/tmp memory/a.md
+mv -S .bak memory/a.md /tmp/
+mv memory "$X"
+mv memory "$X"/old
+mv memory "$(mktemp -d)"
+mv memory ~nobody/
+mv memory ~-/
+cd memory && mv a.md "$X"
+mv memory/a.md /tmp/ -S .bak
+mv memory "$CLAUDE_PROJECT_DIR$X"
+cd memory && mv a.md ../../
+cd "$X" && mv a.md ../b.md
+cd "$X" && mv a.md /tmp/
+cd "$X" && mv "$CLAUDE_PROJECT_DIR"/memory old
+mv "$f" /tmp/
+mv "$f" "$f/../../x"
+mv "$f" "$foo"
+ls memory/*.md | xargs -I{} mv {} /tmp/
+ls memory/*.md | xargs -J % mv % /tmp/
+ls memory/*.md | xargs mv -t /tmp
+echo /tmp | xargs mv memory
+find memory -name '*.md' -exec mv {} /tmp/ ';'
+find memory -name '*.md' -exec mv -t /tmp {} +
+rsync -a --delete /tmp/e/ memory/
+rsync -a --del /tmp/e/ memory
+rsync -a --delete-after /tmp/e/ .
+rsync -a /tmp/e/ memory/ --delete --exclude x
+rsync -a -e ssh --delete host:e/ memory/
+rsync -a host:e/ memory/ --delete -e ssh
+rsync -a --delete /tmp/e/ "$X"
+rsync -a --remove-source-files memory/ /tmp/b/
+rsync -a --remove-source-files memory/ host:b/
+mv memory/a.md /tmp/ 2>/dev/null
+mv memory /tmp/x >/dev/null 2>&1
+mv memory/a.md /tmp/ >> log 2>&1
+mv memory/a.md /tmp/ >&2
+mv memory/a.md /tmp/ 0<&3
+ls memory/*.md | xargs -I{} mv {} /tmp/ 2>/dev/null
+rsync -a --delete /tmp/e/ memory/ 2>&1 | tail -5
+rsync -a --remove-source-files memory/ /tmp/b/ 2>&1
+mv $(ls memory/*.md) /tmp/
+mv `ls memory/*.md` /tmp/
+mv $(find memory -name '*.md' -mtime +30) /tmp/old/
+rsync -a --delete $(pwd)/x/ memory/
+echo "$(git push $(cat r))"
+echo "$(bash -c 'git push')"
+bash -c 'x=$(git push)'
+find memory \\( -name '*.md' -o -name '*.txt' \\) -exec mv {} /tmp/ \\;
+find memory \\( -name '*.md' -o -name '*.txt' \\) -delete
+find memory '(' -name '*.md' ')' -exec mv {} /tmp/ ";"
+(find memory -exec mv {} /tmp/ \\;)
+find memory -name '*.md' -exec cp {} /tmp/ \\; -exec rm {} \\;
+find memory -name '*.md' -exec echo {} \\; -exec mv {} /tmp/ \\;
+find memory -name '*.md' -exec sh -c 'mv "$1" /tmp/' _ {} \\;
+find memory -exec echo {} ";" -exec mv {} /tmp/ ";"
+find \\( -name a -o -name b \\) -delete
+echo $(bash -c 'git push')
+echo "`git push`"
+rsync -a --delete /tmp/e/ memory/ --stderr all
+find build -name x -exec ls {} \\; ; git push
+for f in memory/*.md; do mv "$f" /tmp/; done
+for f in a b; do mv "$f" /tmp/; done
+for f in memory/*.md; do mv "$f" "${f/memory//tmp}"; done
+for f in memory/*.md; do mv "$f" "${f%/*}/../../x"; done
+D=memory; rm -rf "$D"
+D=/tmp/x; D=$(pick); rm -rf "$D"
+D=/tmp/x; mv memory "$D"
+D=memory; [ -n "$1" ] && D=/tmp/x; rm -rf "$D"
+D=/tmp/x; if [ -n "$1" ]; then D=memory; fi; rm -rf "$D"
+D=/tmp/x; export D=memory; rm -rf "$D"
+for f in /tmp/a*; do rm "$f"; done; ls memory/*.md | while read -r f; do rm "$f"; done
+FILES="docs/a.md memory/b.md"; rm $FILES
+echo "a \\`"; rm -rf memory; echo "`date`"
+echo `git push \\\n  origin main`
+echo \\\\`git push`
+mv --target-directory "" memory/a.md
 # don't touch main\ngit checkout -- .\n# that's it
 # don't forget the tag\ngit push origin main
 echo "don't" && echo "$(git push)" && echo 'x'
@@ -590,7 +686,7 @@ git update-ref -d refs/heads/x
 git reflog expire --expire=now --all
 CASES
 while IFS= read -r c; do c=$(printf '%b' "$c")
-  [ -z "$(gb "$c")" ] && ok "passes: $(echo "$c" | head -1)" || bad "bash guard false alarm: $c"
+  out=$(gb "$c") && [ -z "$out" ] && ok "passes: $(echo "$c" | head -1)" || bad "bash guard false alarm: $c"
 done <<'CASES'
 git status
 git log --grep commit
@@ -662,11 +758,67 @@ rm -rf ~/Downloads/x
 rm -- -weird
 rm -rf "$TMPDIR/x"
 rm -rf scripts/__pycache__ .pytest_cache tests/__pycache__
+trash /tmp/x.md
+trash build/out.o
+mv memory/a.md memory/b.md
+mv memory/a.md memory/archive/
+mv -t memory/archive memory/a.md
+mv -ft memory/archive memory/a.md
+mv memory/a.md "$CLAUDE_PROJECT_DIR"/memory/archive/
+mv memory/a.md "memory/archive/$(date +%F).md"
+mv memory/a.md .
+cd memory && mv a.md archive/
+cd memory && mv a.md ../
+mv /tmp/new.md memory/
+mv /tmp/a /tmp/b
+mv build/out.o /tmp/
+mv examples /tmp/
+mv scripts/__pycache__ /tmp/
+mv --help
+cd "$X" && mv a b
+for f in memory/*.md; do mv "$f" "$f.bak"; done
+for f in memory/*.md; do mv "$f" "${f%.md}.txt"; done
+ls memory/*.md | xargs -I{} mv {} {}.bak
+ls memory/*.md | xargs -I{} mv {} memory/archive/
+find memory -name '*.md' -exec mv {} memory/archive/ ';'
+find memory -name '*.md' -exec mv {} {}.bak ';'
+find build -name '*.o' -exec mv {} /tmp/ ';'
+rsync -a memory/ /tmp/b/
+rsync -a /tmp/e/ memory/
+rsync -a --delete memory/ /tmp/b/
+rsync -a --delete memory/ host:memory/
+cd "$X" && rsync -a --delete a/ host:b/
+cd "$X" && rsync -a --remove-source-files host:a/ /tmp/b/
+rsync -an --delete /tmp/e/ memory/
+rsync -a --dry-run --delete /tmp/e/ memory/
+rsync -a --delay-updates /tmp/e/ memory/
+rsync -a --delete /tmp/e/ docs/
+rsync -a --remove-source-files memory/a.md memory/archive/
+rsync -a --remove-source-files /tmp/e/ memory/
+mv memory/a.md memory/archive/ 2>/dev/null
+rsync -a --delete memory/ /tmp/b/ 2>&1 | tail -5
+rsync -a --delete --list-only /tmp/e/ memory/
+ls memory/*.md | xargs mv -t old
+git checkout "$(git describe --tags --abbrev=0)"
+git checkout $(git branch --show-current)
+git checkout main 2>/dev/null
+command -v trash || brew install trash
+trash --help
+rm --help
+gio trash --list
+for f in memory/*.md; do mv "$f" "${f/foo/bar}"; done
+for f in memory/*.md; do mv "$f" "${f//_/-}"; done
+find build \\( -name '*.o' -o -name '*.a' \\) -exec mv {} /tmp/ \\;
+find memory -name '*.md' -exec grep x {} \\; -exec mv {} memory/archive/ \\;
+find memory -name '*.md' -exec sh -c 'mv "$1" "${1%.md}.txt"' _ {} \\;
+find build -name '*.o' -exec sh -c 'rm "$1"' _ {} \\;
+find memory -name '*.md' -exec grep -l x {} + 2>/dev/null
 CASES
 if [ "$(uname)" = Darwin ]; then
-  for c in 'rm -rf MEMORY' 'rm CLAUDE.MD' 'rm Memory/x.md'; do
+  for c in 'rm -rf MEMORY' 'rm CLAUDE.MD' 'rm Memory/x.md' 'mv MEMORY /tmp/x'; do
     gb "$c" | grep -q '"ask"' && ok "asks (macOS ignores case): $c" || bad "case bypass: $c"; done
 fi
+near="${SRC%?}"; [ -z "$(gb "mv $near/*.txt /tmp/")" ] && ok "passes: mv of files in a sibling folder whose name starts ours" || bad "sibling folder asks"
 ln -s "$SRC/memory" "$SRC/.link-$$" && { gb "rm -rf .link-$$/not-there.md" | grep -q '"ask"' && ok "asks: rm through a symlink into memory/, leaf missing" || bad "symlink bypass"; rm "$SRC/.link-$$"; }
 printf '{"tool_input":{"command":"git commit"' | HARNESS_GUARD_STRICT= "$PY" "$SRC/.claude/hooks/guard-bash.py" >/dev/null 2>&1 \
   && ok "bash guard: broken input → exit 0, Bash not blocked" || bad "bash guard broke on bad input"

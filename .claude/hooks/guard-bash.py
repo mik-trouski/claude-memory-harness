@@ -8,8 +8,11 @@ Asks for:
     branch -D / -M / -C / -f / --force, tag -d / --delete / -f / --force — not for --dry-run or --help.
     Long options count in any abbreviation git accepts (`--del`, `--forc`);
   - deleting the assistant's own files — memory/, cos/, CLAUDE.md, CLAUDE.local.md, identity.md, user-profile.md,
-    .claude/, scripts/, tests/, or a folder that holds them — with rm, unlink, rmdir, shred, `find … -delete`,
-    `find … -exec|-ok rm`. Temp files, build output and anything outside the folder delete without a question.
+    .claude/, scripts/, tests/, or a folder that holds them — with rm, unlink, rmdir, shred, trash, trash-put,
+    `gio trash`, `find … -delete`, `find … -exec|-ok rm`, or `rsync --delete` into them. Temp files, build output
+    and anything outside the folder delete without a question;
+  - moving those files out of the assistant's folder: mv (also from find or xargs), `rsync --remove-source-files`.
+    A move inside the folder — a rename, a note into memory/archive/ — passes.
 
 Why a hook and not only permission rules: `Bash(git commit:*)` compares the start of the command, so
 `git -C repo commit` slips past it (measured; wildcards did not help). This hook finds the program and the
@@ -22,7 +25,8 @@ here — that is an arms race with shell syntax. watch-protected.py compares tho
 each Bash call instead.
 
 Not covered: git aliases (`git -c alias.m=merge m`, aliases in git config), `gc --prune`, `replace`,
-`fetch … src:dst -f`, `worktree add -B`, and git run from another program.
+`fetch … src:dst -f`, `worktree add -B`, and git run from another program; overwriting a file in place
+(`> file`, truncate, cp or mv onto it) — from the command text it looks the same as an ordinary edit.
 
 Insurance against accidents, not a lock: `python3 -c "…"` can still delete anything. A crash lets the
 command through (exit 0) — breaking every Bash call would be worse; the `git commit|push|reset|clean`
@@ -33,7 +37,14 @@ import json, os, re, shlex, sys
 GIT_ALWAYS = {"commit", "merge", "pull", "rebase", "cherry-pick", "revert", "am", "filter-branch", "filter-repo",
               "update-ref", "push", "reset", "clean"}
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path"}
-DELETERS = {"rm", "unlink", "rmdir", "shred"}
+DELETERS = {"rm", "unlink", "rmdir", "shred", "trash", "trash-put"}
+MV_TARGET = re.compile(r"^(?:-[A-RU-Za-su-z]*t|--t[a-z-]*=)(.*)$")  # GNU: -t DIR, -tDIR, -ft DIR, --target-directory=DIR
+MV_VALUE = re.compile(r"^(?:-[A-RU-Za-su-z]*[tS]|--t[a-z-]*|--suffix)$")  # mv options whose value is the next word
+RSYNC_VALUE = re.compile(r"^(?:-[A-Za-z]*[eBfTM@]|--(?:exclude|include|exclude-from|include-from|files-from|filter|rsh|rsync-path"
+                         r"|backup-dir|suffix|temp-dir|partial-dir|link-dest|copy-dest|compare-dest|log-file|log-file-format"
+                         r"|out-format|chmod|chown|usermap|groupmap|bwlimit|max-size|min-size|max-delete|timeout|contimeout|port"
+                         r"|address|block-size|modify-window|compress-level|skip-compress|password-file|remote-option|info|debug"
+                         r"|iconv|sockopts|stderr|stop-after|stop-at))$")
 ROOT = os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR")
                         or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 # what deleting is asked about: the assistant itself — its memory, loops, rules, profile, mechanics and tests.
@@ -46,9 +57,13 @@ KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}",
 # wrappers that run another command, and their options that take a value
 WRAPPERS = {"sudo": {"-u", "-g", "-h", "-p", "-C"}, "env": {"-u", "-C", "-S"}, "command": set(), "exec": {"-a"},
             "nohup": set(), "nice": {"-n"}, "timeout": {"-s", "-k", "--signal", "--kill-after"},
-            "xargs": {"-I", "-n", "-P", "-L", "-d", "-E"}, "stdbuf": {"-i", "-o", "-e"}, "caffeinate": set(), "doas": {"-u"}}
+            "xargs": {"-I", "-J", "-n", "-P", "-L", "-R", "-S", "-s", "-d", "-E", "-a"}, "stdbuf": {"-i", "-o", "-e"}, "caffeinate": set(), "doas": {"-u"}}
 SEPARATORS = re.compile(r"^[;&|()]+$")
-REDIRECT = re.compile(r"^\d*(>|>>|>\||&>|&>>|<|<<|<<-|<<<)$")
+REDIRECT = re.compile(r"^(>|>>|>\||>&|<&|<>|&>|&>>|<|<<|<<-|<<<)$")
+FD_NUMBER = re.compile(r"(?<=\s)\d+(?=[<>])")  # the 2 of `2>/dev/null`: dropped, or it would read as an argument
+# find's own ( ) ; reach it escaped or quoted; as marks they are not taken for the shell's operators
+ESCAPED = re.compile(r"""(?<=\s)(?:\\([();])|'([();])'|"([();])")(?=\s|$)""")
+MARKS = {"(": "\ue000", ")": "\ue001", ";": "\ue002"}
 HEREDOC_OPEN = re.compile(r"<<(-?)[ \t]*(\\?)(['\"]?)([^\s'\"<>;&|()]+)\3")
 
 
@@ -139,15 +154,26 @@ def blank_single_quoted(text):
     return "".join(out)
 
 
-def inner_commands(text):
-    """Bodies of $(…) and `…` — they run, even inside double quotes; not inside single quotes."""
-    text = blank_single_quoted(text)
-    return re.findall(r"\$\(([^()]*)\)", text) + re.findall(r"`([^`]*)`", text)
+def pull_substitutions(text):
+    """→ (text with each $(…) and `…` replaced by `$!`, a word of unknown value; [their bodies, innermost first]).
+    They run, even inside double quotes; not inside single quotes, where they stay as they are."""
+    bodies = []
+    while True:  # one pass per level of nesting; the blanked copy has the same length as text
+        found = list(re.finditer(r"\$\(([^()]*)\)|(?<!\\)(?:\\\\)*`((?:\\[\s\S]|[^`\\])*)`", blank_single_quoted(text)))
+        if not found:
+            return text, bodies
+        out, at = [], 0
+        for m in found:
+            bodies.append(text[slice(*m.span(m.lastindex))])
+            out += [text[at:m.start()], "$!"]
+            at = m.end()
+        text = "".join(out) + text[at:]
 
 
 def segments(cmd):
     """→ (command words, inside a subshell?) for each simple command."""
     seg, depth = [], 0
+    cmd = ESCAPED.sub(lambda m: MARKS[m.group(1) or m.group(2) or m.group(3)], FD_NUMBER.sub("", cmd))
     for t in tokens(cmd.replace("\n", " ; ")):
         if SEPARATORS.match(t):
             if seg:
@@ -238,6 +264,10 @@ def git_verdict(args, cwd):
     return None
 
 
+def fold(path):
+    return path.lower() if sys.platform == "darwin" else path  # APFS ignores case by default
+
+
 def touches_assistant(path, partial=False):
     """True when deleting `path` could remove part of the assistant: it is inside one of its files or folders,
     or contains them (`rm -rf .`, `rm -rf ~/assistant`). partial: `path` is only the literal start of a glob or
@@ -245,18 +275,18 @@ def touches_assistant(path, partial=False):
     p = os.path.realpath(os.path.normpath(path))  # also through a symlinked folder when the leaf is missing
     if set(p.split(os.sep)) & CACHE_DIRS:
         return False  # __pycache__, .pytest_cache — regenerated by the tools themselves
-    fold = (lambda x: x.lower()) if sys.platform == "darwin" else (lambda x: x)  # APFS ignores case by default
     p = fold(p)
     under = p if p.endswith(os.sep) else p + os.sep  # "/" stays "/", not "//"
     for a in map(fold, ASSISTANT):
-        if p == a or p.startswith(a + os.sep) or a.startswith(under) or (partial and a.startswith(p)):
+        if p == a or p.startswith(a + os.sep) or a.startswith(under) or (partial and a.startswith(under if path.endswith(os.sep) else p)):
             return True
     return False
 
 
 def expand_vars(text, cwd):
     """Variables from the hook's environment, except the ones that follow the shell's directory: $PWD is the
-    command's cwd (when known), $OLDPWD is left as is (unknown → counted by its literal start)."""
+    command's cwd (when known), $OLDPWD is left as is (unknown → counted by its literal start). A variable the
+    command itself sets stays unknown: a branch, a loop or `read` can change it, and a wrong guess hides a deletion."""
     def one(m):
         name = m.group(1) or m.group(2)
         if name == "PWD":
@@ -268,11 +298,12 @@ def expand_vars(text, cwd):
 
 
 def deletion_targets_assistant(targets, cwd, from_stdin):
-    """Targets of rm/unlink/rmdir/shred (or find's start paths). A target the guard cannot resolve — a glob,
+    """True when one of the paths — what rm or trash deletes, mv or rsync takes away or cleans, where find starts —
+    is the assistant's. A target the guard cannot resolve — a glob,
     $VAR, `…`, ~user, an unknown working directory, names coming from stdin (xargs) — counts by its literal
     start, so `rm /tmp/x*` passes and `rm -rf *` in the assistant's folder asks."""
-    if from_stdin:
-        return cwd is None or touches_assistant(cwd)
+    if from_stdin and (cwd is None or touches_assistant(cwd)):
+        return True
     for t in targets:
         t = expand_vars(t, cwd)  # "$TMPDIR/x", "$CLAUDE_PROJECT_DIR/memory" — known variables resolve
         literal = re.split(r"[$`*?\[{]", t)[0]
@@ -289,6 +320,110 @@ def deletion_targets_assistant(targets, cwd, from_stdin):
     return False
 
 
+def split_args(args, takes_value):
+    """→ (positional arguments, [(option, its value when that is the next word)]). `--` ends the options."""
+    words, opts, i = [], [], 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            return words + args[i + 1:], opts
+        if a.startswith("-") and a != "-":
+            value = args[i + 1] if takes_value.match(a) and i + 1 < len(args) else None
+            opts.append((a, value))
+            i += 1 if value is None else 2
+        else:
+            words.append(a)
+            i += 1
+    return words, opts
+
+
+def leaves_folder(dest, sources, cwd):
+    """True when a move to `dest` takes the sources out of the assistant's folder, or when that cannot be known
+    (`mv memory "$DIR"`). `mv "$f" "${f%.md}.txt"` and `mv {} {}.bak` rename a file beside itself: False."""
+    if not dest:
+        return True
+    if len(sources) == 1 and "/" not in re.sub(r"\$\{\w+//?[^/}]+(?:/[^/}]*)?\}", "", dest):  # ${f/old/new} is no path
+        var = re.match(r"^\$(?:(\w+)|\{(\w+)\})$", sources[0])
+        if var and re.match(r"^\$\{?" + (var.group(1) or var.group(2)) + r"\b", dest) \
+                or sources[0] == "{}" and dest.startswith("{}"):
+            return False
+    text = expand_vars(dest, cwd)
+    literal = re.split(r"[$`*?\[{]", text)[0]
+    if not literal or (text.startswith("~") and not re.match(r"^~(/|$)", text)):
+        return True
+    path = os.path.expanduser(literal)
+    if not os.path.isabs(path):
+        if cwd is None:  # `cd "$DIR" && mv a b` stays where it was, unless it climbs out
+            return ".." in path.split("/") or any(re.match(r"^[/~$`]", s) for s in sources)
+        path = os.path.join(cwd, path)
+    p, root = fold(os.path.realpath(path)), fold(ROOT)
+    if p == root:
+        return literal != text and not literal.endswith("/")  # `../assistant$X` may be a sibling
+    return not p.startswith(root + os.sep)
+
+
+def mv_verdict(args, cwd, from_stdin, found_in=None):
+    """found_in: the start paths of a `find … -exec mv` — they stand for the `{}` among the sources."""
+    words, opts = split_args(args, MV_VALUE)
+    dest = None
+    for o, value in opts:
+        if MV_TARGET.match(o) or (value is not None and o.startswith("--t")):
+            dest = value if value is not None else MV_TARGET.match(o).group(1)
+            break
+    else:
+        if len(words) > 1:
+            dest = words.pop()
+        elif not from_stdin:
+            return None  # not a complete command: `mv --help`
+    if deletion_targets_assistant(found_in or words, cwd, from_stdin) and leaves_folder(dest, words, cwd):
+        return "mv of the assistant's own files (memory, rules, profile or mechanics) out of its folder"
+    return None
+
+
+def rsync_verdict(args, cwd):
+    words, opts = split_args(args, RSYNC_VALUE)
+    names = [o for o, _ in opts]
+    if len(words) < 2 or "--dry-run" in names or "--list-only" in names or any(re.match(r"^-[^-eBfTM@]*n", o) for o in names):
+        return None
+    def remote(path):
+        return re.match(r"^[^/]*:", path)  # host:path, host::module, rsync://…
+    sources, dest = [w for w in words[:-1] if not remote(w)], words[-1]
+    if any(o == "--del" or o.startswith("--dele") for o in names) and not remote(dest) \
+            and deletion_targets_assistant([dest], cwd, False):
+        return "rsync --delete into the assistant's own files (memory, rules, profile or mechanics)"
+    if any(o.startswith("--remove") for o in names) and deletion_targets_assistant(sources, cwd, False) \
+            and (remote(dest) or leaves_folder(dest, sources, cwd)):
+        return "rsync that moves the assistant's own files out of its folder"
+    return None
+
+
+def find_verdict(args, cwd, depth):
+    starts = []
+    for a in args:
+        if a.startswith("-") or a in (MARKS["("], "!"):
+            break
+        starts.append(a)
+    starts = starts or ["."]
+    runs = []
+    for k, a in enumerate(args):
+        if a in ("-exec", "-execdir", "-ok", "-okdir") and k + 1 < len(args):
+            end = next((j for j in range(k + 1, len(args)) if args[j] == MARKS[";"]), len(args))
+            runs.append(args[k + 1:end] or [""])
+    if ("-delete" in args or any(os.path.basename(run[0]) in DELETERS for run in runs)) \
+            and deletion_targets_assistant(starts, cwd, False):
+        return "find that deletes the assistant's own files"
+    for run in runs:
+        if os.path.basename(run[0]) == "mv":
+            v = mv_verdict(run[1:], cwd, False, starts)
+        elif os.path.basename(run[0]) in SHELLS and deletion_targets_assistant(starts, cwd, False):
+            v = verdict(" ".join(map(shlex.quote, run)), cwd, depth + 1)  # -exec sh -c 'mv "$1" …' _ {}
+        else:
+            continue
+        if v:
+            return v
+    return None
+
+
 def verdict(cmd, cwd, depth=0):
     """→ the first reason to ask, or None."""
     if depth > 3:
@@ -296,7 +431,7 @@ def verdict(cmd, cwd, depth=0):
     code, docs = split_heredocs(cmd)
     for opener, body, quoted in docs:
         if not quoted:  # an unquoted heredoc expands $(…) in its body
-            for inner in inner_commands(body):
+            for inner in pull_substitutions(body)[1]:
                 v = verdict(inner, cwd, depth + 1)
                 if v:
                     return v
@@ -307,7 +442,8 @@ def verdict(cmd, cwd, depth=0):
             v = verdict(body, cwd, depth + 1)  # `bash <<EOF` runs the body as a script
             if v:
                 return v
-    for inner in inner_commands(code):
+    code, inners = pull_substitutions(code)
+    for inner in inners:
         v = verdict(inner, cwd, depth + 1)
         if v:
             return v
@@ -339,22 +475,24 @@ def verdict(cmd, cwd, depth=0):
             v = git_verdict(args, cwd)
             if v:
                 return v
-        elif prog in DELETERS:
+            continue
+        from_stdin = any(os.path.basename(w) == "xargs" for w in seg[:i])
+        if prog == "gio" and args[:1] == ["trash"]:
+            prog, args = "trash", args[1:]
+        v = None
+        if prog in DELETERS:
             dd = args.index("--") if "--" in args else len(args)
             targets = [a for a in args[:dd] if not a.startswith("-")] + args[dd + 1:]
-            from_stdin = any(os.path.basename(w) == "xargs" for w in seg[:i])
-            if deletion_targets_assistant(targets, cwd, from_stdin or not targets):
-                return f"{prog} of the assistant's own files (memory, rules, profile or mechanics)"
-        elif prog == "find" and ("-delete" in args or any(a in ("-exec", "-execdir", "-ok", "-okdir") and k + 1 < len(args)
-                                                          and os.path.basename(args[k + 1]) in DELETERS
-                                                          for k, a in enumerate(args))):
-            starts = []
-            for a in args:
-                if a.startswith("-") or a in ("(", "!"):
-                    break
-                starts.append(a)
-            if deletion_targets_assistant(starts or ["."], cwd, False):
-                return "find that deletes the assistant's own files"
+            if deletion_targets_assistant(targets, cwd, from_stdin):
+                v = f"{prog} of the assistant's own files (memory, rules, profile or mechanics)"
+        elif prog == "mv":
+            v = mv_verdict(args, cwd, from_stdin)
+        elif prog == "rsync":
+            v = rsync_verdict(args, cwd)
+        elif prog == "find":
+            v = find_verdict(args, cwd, depth)
+        if v:
+            return v
     return None
 
 
@@ -375,7 +513,7 @@ def main():
             "hookEventName": "PreToolUse",
             "permissionDecision": "ask",
             "permissionDecisionReason": f"{why}: needs the user's explicit yes — this assistant does not commit, push, "
-                                        "rewrite history, discard work or delete files on its own. Show what it will do and wait.",
+                                        "rewrite history, discard work, delete or move away its own files without asking. Show what it will do and wait.",
         }}))
     return 0
 

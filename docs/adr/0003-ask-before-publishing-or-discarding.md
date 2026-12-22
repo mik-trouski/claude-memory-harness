@@ -19,7 +19,7 @@ Claude Code permission rules can ask first, but they match the start of a comman
 A PreToolUse hook, `.claude/hooks/guard-bash.py`, answers "ask" for two classes of command:
 
 - git commands that write or rewrite history, publish, or discard work;
-- deleting the files the assistant is made of — the user's rules and profile, its memory and loops, the harness — or a folder that holds them.
+- deleting the files the assistant is made of — the user's rules and profile, its memory and loops, the harness — or a folder that holds them, or moving them out of the assistant's folder. A move inside it, such as archiving a note, passes.
 
 The exact list lives in the hook's docstring, the single source. The hook finds the program and the git subcommand in every command of a line — `&&`, `;`, pipes, subshells, `$(…)`, `bash -c`, `eval`, a script fed to a shell through a heredoc — so wrapping a command does not hide it.
 
@@ -36,6 +36,6 @@ Claude Code then asks the user in every permission mode, bypass included (measur
 
 - The guarded commands get a question whenever the guard recognizes them, in auto and bypass modes too.
 - One more question per commit.
-- Insurance, not a lock: `python3 -c "…"` can still delete anything; a crash lets the command through.
+- Insurance, not a lock: `python3 -c "…"` can still delete anything; overwriting a file in place (`> file`) looks like an ordinary edit and passes; a crash lets the command through.
 - Parsing shell syntax has a maintenance cost; a new risky subcommand needs a line in the guard.
 - In `claude -p` and CI the assistant cannot commit.
