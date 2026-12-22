@@ -1,0 +1,35 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    # Only in the template itself: a copy made with "Use this template" skips the job and spends no minutes.
+    if: github.repository == 'mik-trouski/claude-memory-harness'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Linux, Python 3.9", os: ubuntu-24.04, python: "3.9" }  # no 3.9 build for newer Ubuntu images
+          - { name: "Linux, Python 3.14", os: ubuntu-24.04, python: "3.14" }
+          - { name: "macOS, system Python", os: macos-latest }  # the python3 a Mac user already has
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PY: ${{ matrix.python && 'python3' || '/usr/bin/python3' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        if: matrix.python
+        with:
+          python-version: ${{ matrix.python }}
+      - run: $PY --version
+      - run: bash tests/run.sh

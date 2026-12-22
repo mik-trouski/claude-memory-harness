@@ -818,7 +818,8 @@ if [ "$(uname)" = Darwin ]; then
   for c in 'rm -rf MEMORY' 'rm CLAUDE.MD' 'rm Memory/x.md' 'mv MEMORY /tmp/x'; do
     gb "$c" | grep -q '"ask"' && ok "asks (macOS ignores case): $c" || bad "case bypass: $c"; done
 fi
-near="${SRC%?}"; [ -z "$(gb "mv $near/*.txt /tmp/")" ] && ok "passes: mv of files in a sibling folder whose name starts ours" || bad "sibling folder asks"
+out=$(echo '{"cwd":"/","tool_input":{"command":"mv /x/assist/*.txt /tmp/"}}' | CLAUDE_PROJECT_DIR=/x/assistant HARNESS_GUARD_STRICT=1 "$PY" "$SRC/.claude/hooks/guard-bash.py") && [ -z "$out" ] \
+  && ok "passes: mv of files in a sibling folder whose name starts ours" || bad "sibling folder asks"
 ln -s "$SRC/memory" "$SRC/.link-$$" && { gb "rm -rf .link-$$/not-there.md" | grep -q '"ask"' && ok "asks: rm through a symlink into memory/, leaf missing" || bad "symlink bypass"; rm "$SRC/.link-$$"; }
 printf '{"tool_input":{"command":"git commit"' | HARNESS_GUARD_STRICT= "$PY" "$SRC/.claude/hooks/guard-bash.py" >/dev/null 2>&1 \
   && ok "bash guard: broken input → exit 0, Bash not blocked" || bad "bash guard broke on bad input"
