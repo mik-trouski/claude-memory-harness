@@ -81,7 +81,7 @@ def restart_pending(profile_empty):
         started = claude_started()
     except (OSError, ValueError, subprocess.SubprocessError):
         return []
-    if started is None or mark < started + 1:  # lstart has whole seconds: within that second, give the benefit of the doubt
+    if started is None or mark < started + 2:  # lstart has whole seconds and on Linux can be one second early: benefit of the doubt
         return []
     return ["## ⚠️ Restart pending", "- setup.py set the memory path after this Claude Code process started: this session does not load this repo's memory index until a restart; records I write still go to memory/.",
             "- Tell the user: memory connects in a new Claude Code session in this folder (in a terminal: /exit, then claude); /clear is not enough."

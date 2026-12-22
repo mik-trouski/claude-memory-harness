@@ -396,6 +396,8 @@ hs $((MT-60)) | js "assert 'Restart pending' in c and '/onboard' not in m and '/
 rm "$T/identity.md"
 hs $((MT+5)) | js "assert 'Session start' in c and 'Restart pending' not in c" \
   && ok "started after the mark (a restart, a --resume, another session) → clean" || bad "after restart warned: $(hs $((MT+5)))"
+hs $((MT-1)) | js "assert 'Restart pending' not in c" && hs $((MT-2)) | js "assert 'Restart pending' in c" \
+  && ok "start time read one second early (Linux ps) → clean; two seconds → warning" || bad "tolerance: $(hs $((MT-1)))"
 out=$(HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 HARNESS_CLAUDE_STARTED=$((MT-60)) "$PY" "$T/scripts/session-start.py")
 echo "$out" | grep -q "Session start" && ! echo "$out" | grep -q "Restart pending" && ok "outside a hook the mark is ignored" || bad "plain run: $out"
 HARNESS_ROOT="$T" HARNESS_TODAY=2026-12-18 "$PY" "$T/scripts/session-start.py" --hook </dev/null | js "assert 'Session start' in c" \
@@ -405,7 +407,7 @@ touch -t 202001010000 "$M"; out=$("$PY" "$T/scripts/setup.py" 2>&1); rc=$?
 rm "$M"; hs 0 | js "assert 'Restart pending' not in c" && ok "no mark → clean" || bad "warned without a mark"
 if ps -o lstart= -p $$ >/dev/null 2>&1; then
 ln -s "$(command -v bash)" "$T/claude"  # a stand-in Claude Code, found by its path through ps (a copied system binary will not run on macOS)
-"$T/claude" -c "sleep 2; touch '$M'; HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'Restart pending' in c" \
+"$T/claude" -c "sleep 4; touch '$M'; HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'Restart pending' in c" \
   && ok "the real lookup: ps finds the claude parent, mark newer → warning" || bad "ps lookup did not find the stand-in claude"
 "$T/claude" -c "HARNESS_ROOT='$T' HARNESS_TODAY=2026-12-18 '$PY' '$T/scripts/session-start.py' --hook </dev/null; true" | js "assert 'Restart pending' not in c" \
   && ok "the real lookup: claude started after the mark → clean" || bad "ps lookup: a later claude warned"
@@ -883,7 +885,7 @@ fi
 wp PreToolUse c4; wp PreToolUse c5; echo y >> "$T/CLAUDE.md"
 [ -n "$(wp PostToolUse c4)" ] && [ -n "$(wp PostToolUse c5)" ] && ok "two calls at once: each compares its own snapshot" || bad "parallel calls"
 [ -z "$(ls "$T"/tmp/claude-harness-*/ 2>/dev/null)" ] && ok "state files removed after each call" || bad "state left: $(ls "$T"/tmp/claude-harness-*/)"
-d=$(ls -d "$T"/tmp/claude-harness-* | head -1); [ "$(stat -f %Lp "$d" 2>/dev/null || stat -c %a "$d")" = 700 ] \
+d=$(ls -d "$T"/tmp/claude-harness-* | head -1); [ "$(stat -c %a "$d" 2>/dev/null || stat -f %Lp "$d")" = 700 ] \
   && ok "state directory is private (0700)" || bad "state dir mode"
 
 echo "== MEMORY.md guard"
