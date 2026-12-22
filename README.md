@@ -24,9 +24,15 @@ Claude Code already remembers a little: `CLAUDE.md` holds your rules, and its bu
    claude
    ```
    then `/onboard` — it connects memory, asks up to eight short questions, writes your profile (`identity.md`, `user-profile.md`), and ends by asking you to restart Claude Code once (`/clear` is not enough).
-4. **See it remember.** In the new session, tell it something worth keeping — "in a summary, put the decision first", or "remind me on Friday to renew the domain". A note appears in `memory/`, or a row in `cos/loops.md`. Start one more session and ask "how do I like my summaries?" — it answers from the note.
+4. **See it remember.** In the new session, tell it something worth keeping — "in a summary, put the decision first", or "remind me on Friday to renew the domain". A note appears in `memory/`, or a row in `cos/loops.md`. A reminder comes up when you start a session on or after that day — it is not a notification. For a preference it may also offer a line for your rules in `CLAUDE.md` — yes or no, the note stays. Start one more session and ask "how do I like my summaries?" — it answers from the note.
 
-<!-- screenshot: step 4 in a clean copy, in English — a new session, "how do I like my summaries?", the answer from the note -->
+**Session 1** — you say it once:
+
+![Session 1. The user: "When you write me a summary, put the decision first, then the reasons." Claude Code: "Wrote 1 memory". The assistant: "Got it: decision first, then the reasons. I saved this to memory."](docs/images/session-1-told.png)
+
+**Session 2** — a new one, and it knows ("short with no filler" comes from the profile):
+
+![Session 2. The user: "How do I like my summaries?" The assistant: "Decision first, then the reasons. And, as with all my answers, short with no filler."](docs/images/session-2-remembers.png)
 
 **What to expect**
 - The first start warns that memory is not connected and the profile is empty — that is what `/onboard` fixes.
